@@ -1,6 +1,6 @@
 const RAW_API = import.meta.env.VITE_API_BASE_URL;
-// Empty string in Docker Compose lets Nginx reverse-proxy /api to the backend on the same origin.
-export const API_BASE = RAW_API !== undefined ? RAW_API.replace(/\/$/, '') : 'http://localhost:8000';
+// Default to empty string so local Vite dev proxy and Docker Nginx proxy both handle /api cleanly.
+export const API_BASE = RAW_API !== undefined ? RAW_API.replace(/\/$/, '') : '';
 
 export const inr = (n) =>
   n === null || n === undefined || Number.isNaN(Number(n))
@@ -31,10 +31,20 @@ export const rateForFollowers = (followers) => {
 };
 
 export async function apiRequest(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options,
+    });
+  } catch (networkErr) {
+    const target = API_BASE || window.location.origin;
+    const err = new Error(
+      `Cannot reach PennyPilot API (${target}${path}). Ensure the FastAPI backend is running on port 8000.`
+    );
+    err.cause = networkErr;
+    throw err;
+  }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body?.detail;

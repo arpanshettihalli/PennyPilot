@@ -1,0 +1,11 @@
+{
+    "experiment": "Campaign Auditor E1",
+    "algorithm": "Isolation Forest",
+    "n_estimators": 200,
+    "training_sample_size": 160000,
+    "calibration_sample_size": 40000,
+    "calibration_quantile": 0.02,
+    "threshold": -0.10187605397211749,
+    "validation_posts": 138139,
+    "flagged_validation_posts": 3366
+}

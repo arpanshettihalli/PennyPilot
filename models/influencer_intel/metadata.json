@@ -1,0 +1,15 @@
+{
+    "sequence_length": 10,
+    "sequence_features": [
+        "likes",
+        "comments",
+        "creator_followers",
+        "sponsored",
+        "caption_length",
+        "hashtag_count",
+        "post_hour",
+        "post_day"
+    ],
+    "train_sequences": 715758,
+    "validation_sequences": 131159
+}

@@ -19,9 +19,24 @@ export function AgentsView({ health, campaign, analysis }) {
 
   // Influencer Intel live inference tester
   const [gruCreator, setGruCreator] = useState('');
-  const [gruMedian, setGruMedian] = useState('1200');
+  const [gruMedian, setGruMedian] = useState('510');
   const [gruHistoryText, setGruHistoryText] = useState(
-    '[\n  /* Paste 10 chronological post objects with the 8 saved metadata feature names */\n]'
+    JSON.stringify(
+      [
+        { likes: 6.2, comments: 3.1, creator_followers: 9.9, sponsored: 0, caption_length: 310, hashtag_count: 8, post_hour: 18, post_day: 2 },
+        { likes: 6.4, comments: 3.0, creator_followers: 9.9, sponsored: 0, caption_length: 280, hashtag_count: 10, post_hour: 19, post_day: 3 },
+        { likes: 6.1, comments: 2.8, creator_followers: 9.9, sponsored: 0, caption_length: 240, hashtag_count: 6, post_hour: 12, post_day: 4 },
+        { likes: 6.3, comments: 3.2, creator_followers: 9.9, sponsored: 1, caption_length: 420, hashtag_count: 12, post_hour: 17, post_day: 5 },
+        { likes: 6.5, comments: 3.4, creator_followers: 9.9, sponsored: 0, caption_length: 360, hashtag_count: 9, post_hour: 11, post_day: 6 },
+        { likes: 6.0, comments: 2.9, creator_followers: 9.9, sponsored: 0, caption_length: 295, hashtag_count: 7, post_hour: 20, post_day: 0 },
+        { likes: 6.2, comments: 3.0, creator_followers: 9.9, sponsored: 0, caption_length: 330, hashtag_count: 8, post_hour: 18, post_day: 1 },
+        { likes: 6.3, comments: 3.1, creator_followers: 9.9, sponsored: 0, caption_length: 300, hashtag_count: 9, post_hour: 19, post_day: 2 },
+        { likes: 6.4, comments: 3.3, creator_followers: 9.9, sponsored: 0, caption_length: 350, hashtag_count: 11, post_hour: 16, post_day: 3 },
+        { likes: 6.3, comments: 3.1, creator_followers: 9.9, sponsored: 0, caption_length: 315, hashtag_count: 10, post_hour: 18, post_day: 4 },
+      ],
+      null,
+      2
+    )
   );
   const [gruResult, setGruResult] = useState(null);
 

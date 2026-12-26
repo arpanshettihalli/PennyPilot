@@ -1,0 +1,424 @@
+{
+    "food_cooking": [
+        "food",
+        "foodie",
+        "recipe",
+        "recipes",
+        "cooking",
+        "meal prep",
+        "food blogger",
+        "foodblogger",
+        "homemade meal",
+        "dinner recipe",
+        "lunch recipe"
+    ],
+    "healthy_eating": [
+        "healthy eating",
+        "healthy food",
+        "nutrition",
+        "balanced diet",
+        "clean eating",
+        "healthy lifestyle",
+        "dietitian",
+        "nutritious meals"
+    ],
+    "vegan_plant_based": [
+        "vegan",
+        "plant based",
+        "plant-based",
+        "vegetarian",
+        "meatless",
+        "vegan recipe"
+    ],
+    "baking_desserts": [
+        "baking",
+        "baker",
+        "dessert",
+        "desserts",
+        "cake",
+        "cookies",
+        "pastry",
+        "cupcakes",
+        "brownie"
+    ],
+    "coffee_tea": [
+        "coffee",
+        "latte",
+        "espresso",
+        "tea",
+        "matcha",
+        "coffee lover",
+        "tea lover"
+    ],
+    "fitness_gym": [
+        "fitness",
+        "workout",
+        "gym",
+        "strength training",
+        "weightlifting",
+        "bodybuilding",
+        "exercise"
+    ],
+    "running": [
+        "running",
+        "runner",
+        "marathon",
+        "5k",
+        "10k",
+        "jogging",
+        "trail running"
+    ],
+    "yoga_pilates": [
+        "yoga",
+        "pilates",
+        "yogi",
+        "yoga practice",
+        "yoga class"
+    ],
+    "weight_management": [
+        "weight loss",
+        "weightloss",
+        "slimming world",
+        "calorie deficit",
+        "weight management",
+        "lose weight"
+    ],
+    "skincare": [
+        "skincare",
+        "skin care",
+        "serum",
+        "moisturizer",
+        "sunscreen",
+        "acne",
+        "skin routine"
+    ],
+    "makeup": [
+        "makeup",
+        "make up",
+        "cosmetics",
+        "foundation",
+        "lipstick",
+        "eyeshadow",
+        "makeup tutorial"
+    ],
+    "haircare": [
+        "hair care",
+        "haircare",
+        "hairstyle",
+        "hair styling",
+        "hair mask",
+        "shampoo",
+        "curly hair"
+    ],
+    "fashion": [
+        "fashion",
+        "outfit",
+        "ootd",
+        "style inspo",
+        "fashion blogger",
+        "fashion blog"
+    ],
+    "streetwear": [
+        "streetwear",
+        "sneakers",
+        "sneakerhead",
+        "urban fashion",
+        "street style"
+    ],
+    "luxury_fashion": [
+        "luxury fashion",
+        "designer fashion",
+        "haute couture",
+        "luxury brand"
+    ],
+    "jewelry_accessories": [
+        "jewelry",
+        "jewellery",
+        "accessories",
+        "handbag",
+        "watches",
+        "sunglasses"
+    ],
+    "travel": [
+        "travel",
+        "vacation",
+        "holiday",
+        "travel blogger",
+        "backpacking",
+        "itinerary",
+        "travel destination"
+    ],
+    "adventure_outdoors": [
+        "hiking",
+        "camping",
+        "trekking",
+        "outdoors",
+        "rock climbing",
+        "adventure travel"
+    ],
+    "hotels_hospitality": [
+        "hotel",
+        "resort",
+        "hospitality",
+        "staycation",
+        "airbnb",
+        "boutique hotel"
+    ],
+    "photography": [
+        "photography",
+        "photographer",
+        "photoshoot",
+        "portrait photography",
+        "camera",
+        "photo editing"
+    ],
+    "parenting": [
+        "parenting",
+        "mom life",
+        "mum life",
+        "motherhood",
+        "fatherhood",
+        "toddler",
+        "baby care"
+    ],
+    "pets": [
+        "pets",
+        "pet care",
+        "dog training",
+        "puppy",
+        "kitten",
+        "dog lover",
+        "cat lover"
+    ],
+    "home_decor": [
+        "home decor",
+        "interior decor",
+        "home styling",
+        "furniture",
+        "room makeover",
+        "home design"
+    ],
+    "diy_crafts": [
+        "diy",
+        "do it yourself",
+        "crafts",
+        "handmade",
+        "knitting",
+        "crochet",
+        "upcycling"
+    ],
+    "gardening": [
+        "gardening",
+        "garden",
+        "houseplants",
+        "indoor plants",
+        "plant care",
+        "garden tips"
+    ],
+    "technology": [
+        "technology",
+        "tech news",
+        "tech industry",
+        "innovation",
+        "technology trends"
+    ],
+    "smartphones_gadgets": [
+        "smartphone",
+        "iphone",
+        "android phone",
+        "mobile phone",
+        "headphones",
+        "smartwatch",
+        "laptop",
+        "gadget review"
+    ],
+    "gaming": [
+        "gaming",
+        "gamer",
+        "gameplay",
+        "video games",
+        "pc gaming",
+        "console gaming"
+    ],
+    "esports": [
+        "esports",
+        "e sports",
+        "competitive gaming",
+        "pro gamer",
+        "gaming tournament"
+    ],
+    "software_coding": [
+        "coding",
+        "programming",
+        "software development",
+        "developer",
+        "github",
+        "python programming",
+        "javascript programming"
+    ],
+    "artificial_intelligence": [
+        "artificial intelligence",
+        "machine learning",
+        "generative ai",
+        "deep learning",
+        "neural network",
+        "computer vision",
+        "large language model"
+    ],
+    "education": [
+        "education",
+        "learning",
+        "study tips",
+        "student life",
+        "online course",
+        "tutorial",
+        "exam preparation"
+    ],
+    "career": [
+        "career advice",
+        "career development",
+        "job search",
+        "resume tips",
+        "interview tips",
+        "workplace"
+    ],
+    "entrepreneurship": [
+        "entrepreneurship",
+        "entrepreneur",
+        "startup",
+        "small business",
+        "founder",
+        "business owner"
+    ],
+    "personal_finance": [
+        "personal finance",
+        "budgeting",
+        "saving money",
+        "debt free",
+        "financial literacy",
+        "money management"
+    ],
+    "investing": [
+        "investing",
+        "investment",
+        "stock market",
+        "stocks",
+        "mutual funds",
+        "investment portfolio"
+    ],
+    "real_estate": [
+        "real estate",
+        "property investment",
+        "house tour",
+        "home buying",
+        "property market"
+    ],
+    "automotive": [
+        "automotive",
+        "car review",
+        "car enthusiast",
+        "car detailing",
+        "motoring",
+        "motorbike"
+    ],
+    "sustainability": [
+        "sustainability",
+        "sustainable living",
+        "zero waste",
+        "eco friendly",
+        "ethical consumption",
+        "reusable products"
+    ],
+    "climate_environment": [
+        "climate change",
+        "environment",
+        "conservation",
+        "wildlife",
+        "biodiversity",
+        "renewable energy",
+        "climate action"
+    ],
+    "music": [
+        "music",
+        "musician",
+        "singer",
+        "songwriter",
+        "music producer",
+        "live music",
+        "music review"
+    ],
+    "dance": [
+        "dance",
+        "dancer",
+        "choreography",
+        "dance class",
+        "dance challenge",
+        "hip hop dance"
+    ],
+    "film_tv": [
+        "movies",
+        "movie review",
+        "cinema",
+        "television",
+        "tv show",
+        "film review",
+        "netflix series"
+    ],
+    "books_literature": [
+        "books",
+        "book review",
+        "reading",
+        "literature",
+        "booktok",
+        "novels",
+        "author"
+    ],
+    "art_design": [
+        "art",
+        "artist",
+        "illustration",
+        "graphic design",
+        "drawing",
+        "painting",
+        "digital art"
+    ],
+    "comedy": [
+        "comedy",
+        "comedian",
+        "stand up",
+        "funny",
+        "humor",
+        "satire",
+        "sketch comedy"
+    ],
+    "sports_general": [
+        "sports",
+        "athlete",
+        "athletics",
+        "sports news",
+        "sports training"
+    ],
+    "football": [
+        "football",
+        "soccer",
+        "premier league",
+        "fifa",
+        "footballer",
+        "football club"
+    ],
+    "basketball": [
+        "basketball",
+        "nba",
+        "wnba",
+        "basketball player",
+        "hoops"
+    ],
+    "cricket": [
+        "cricket",
+        "cricketer",
+        "ipl",
+        "t20",
+        "test cricket",
+        "cricket world cup"
+    ]
+}

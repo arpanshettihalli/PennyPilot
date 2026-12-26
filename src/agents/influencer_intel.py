@@ -119,14 +119,15 @@ class InfluencerIntel:
 
             self.metadata = json.loads(meta_path.read_text(encoding="utf-8"))
             feature_order = (
-                self.metadata.get("feature_order")
+                self.metadata.get("sequence_features")
+                or self.metadata.get("feature_order")
                 or self.metadata.get("feature_columns")
                 or self.metadata.get("features")
             )
             if not isinstance(feature_order, list) or len(feature_order) != self.FEATURE_COUNT:
                 raise ValueError(
                     "GRU metadata.json must define the exact 8-feature order in "
-                    "'feature_order' or 'feature_columns'."
+                    "'sequence_features', 'feature_order', or 'feature_columns'."
                 )
             self.feature_order = [str(feature) for feature in feature_order]
 

@@ -7,6 +7,7 @@ import math
 
 import joblib
 import numpy as np
+import pandas as pd
 
 
 class CampaignAuditor:
@@ -18,6 +19,7 @@ class CampaignAuditor:
     def __init__(self, model_root: Path):
         self.model_root = Path(model_root)
         self.anomaly_model: Any = None
+        self.anomaly_threshold: float | None = None
         self.anomaly_scaler: Any = None
         self.anomaly_mean: np.ndarray | None = None
         self.anomaly_scale: np.ndarray | None = None
@@ -42,11 +44,31 @@ class CampaignAuditor:
             self.anomaly_error = f"Isolation Forest artifact not found: {model_path}"
             return
         try:
-            self.anomaly_model = joblib.load(model_path)
+            loaded = joblib.load(model_path)
             if meta_path.is_file():
                 self.anomaly_metadata = json.loads(meta_path.read_text(encoding="utf-8"))
             else:
                 self.anomaly_metadata = {}
+
+            bundle_features = None
+            bundle_threshold = None
+            if isinstance(loaded, dict) and "model" in loaded:
+                self.anomaly_model = loaded["model"]
+                bundle_features = loaded.get("features") or loaded.get("feature_columns")
+                bundle_threshold = loaded.get("threshold")
+            else:
+                self.anomaly_model = loaded
+
+            raw_threshold = (
+                bundle_threshold
+                if bundle_threshold is not None
+                else self.anomaly_metadata.get("threshold")
+            )
+            if raw_threshold is not None:
+                try:
+                    self.anomaly_threshold = float(raw_threshold)
+                except (TypeError, ValueError):
+                    self.anomaly_threshold = None
 
             scaler_path = anomaly_dir / "scaler.joblib"
             mean_path = anomaly_dir / "scaler_mean.npy"
@@ -58,7 +80,8 @@ class CampaignAuditor:
                 self.anomaly_scale = np.load(scale_path, allow_pickle=False).astype(np.float64).reshape(-1)
 
             columns = (
-                self.anomaly_metadata.get("feature_columns")
+                bundle_features
+                or self.anomaly_metadata.get("feature_columns")
                 or self.anomaly_metadata.get("features")
                 or self.anomaly_metadata.get("feature_order")
                 or getattr(self.anomaly_model, "feature_names_in_", None)
@@ -67,8 +90,7 @@ class CampaignAuditor:
                 self.anomaly_feature_order = [str(column) for column in columns]
             if not self.anomaly_feature_order:
                 self.anomaly_error = (
-                    "Isolation Forest is missing its trained feature order in metadata.json "
-                    "(expected 'feature_columns' or 'features')."
+                    "Isolation Forest is missing its trained feature order in the joblib bundle or metadata.json."
                 )
                 return
             if (
@@ -135,15 +157,21 @@ class CampaignAuditor:
         )
         usual_comments = max(0.0, float(post.get("historical_median_comments", 0) or 0))
         deviation = math.log1p(likes) - math.log1p(usual_likes)
+        comment_deviation = math.log1p(comments) - math.log1p(usual_comments)
         comment_like_ratio = (comments + 1.0) / (likes + 1.0)
         like_comment_ratio = (likes + 1.0) / (comments + 1.0)
         base = {
             "log_likes": math.log1p(likes),
             "log_comments": math.log1p(comments),
+            "log_historical_likes": math.log1p(usual_likes),
+            "log_historical_comments": math.log1p(usual_comments),
             "log_historical_median_likes": math.log1p(usual_likes),
             "log_historical_median_comments": math.log1p(usual_comments),
+            "like_deviation": deviation,
+            "comment_deviation": comment_deviation,
             "performance_deviation": deviation,
             "relative_like_deviation": deviation,
+            "comment_like_ratio": comment_like_ratio,
             "log_comment_like_ratio": math.log(max(comment_like_ratio, 1e-12)),
             "log_like_comment_ratio": math.log(max(like_comment_ratio, 1e-12)),
             "comment_to_like_ratio": comment_like_ratio,
@@ -218,12 +246,22 @@ class CampaignAuditor:
                 safe_scale = np.where(self.anomaly_scale == 0, 1.0, self.anomaly_scale)
                 x = (x - self.anomaly_mean) / safe_scale
 
-        prediction = int(self.anomaly_model.predict(x)[0])
-        decision = float(self.anomaly_model.decision_function(x)[0])
-        flagged = prediction == -1
+        if hasattr(self.anomaly_model, "feature_names_in_"):
+            model_input: Any = pd.DataFrame(x, columns=self.anomaly_feature_order)
+        else:
+            model_input = x
+        prediction = int(self.anomaly_model.predict(model_input)[0])
+        decision = float(self.anomaly_model.decision_function(model_input)[0])
+        flagged = (
+            decision < self.anomaly_threshold
+            if self.anomaly_threshold is not None
+            else prediction == -1
+        )
         indicators = self._explain_indicators(post, flagged, decision)
         if flagged:
             risk_summary = "elevated_outlier_signal — manual review recommended (not confirmed fraud)"
+        elif self.anomaly_threshold is not None and decision < self.anomaly_threshold + 0.05:
+            risk_summary = "borderline_engagement_pattern — monitor during review"
         elif decision < 0.05:
             risk_summary = "borderline_engagement_pattern — monitor during review"
         else:
@@ -234,6 +272,7 @@ class CampaignAuditor:
             "flagged_as_outlier": flagged,  # backward-compatibility alias
             "anomaly_score": round(decision, 5),
             "outlier_score": round(decision, 5),  # backward-compatibility alias
+            "threshold": round(self.anomaly_threshold, 5) if self.anomaly_threshold is not None else None,
             "indicators": indicators,
             "risk_summary": risk_summary,
             "explanation": (

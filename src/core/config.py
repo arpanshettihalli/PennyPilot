@@ -10,8 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env", override=False)
 
 
-def _resolve_path(env_name: str, default_relative: str) -> Path:
+def _resolve_path(env_name: str, default_relative: str, alias_env: str | None = None) -> Path:
     raw = os.getenv(env_name, "").strip()
+    if not raw and alias_env:
+        raw = os.getenv(alias_env, "").strip()
     path = Path(raw) if raw else ROOT / default_relative
     if not path.is_absolute():
         path = (ROOT / path).resolve()
@@ -65,8 +67,9 @@ class Settings:
     )
     candidate_pool_path: Path = field(
         default_factory=lambda: _resolve_path(
-            "PENNYPILOT_CANDIDATE_POOL_PATH",
+            "PENNYPILOT_CANDIDATE_POOL",
             "docs/reference_results/candidate_pool.csv",
+            alias_env="PENNYPILOT_CANDIDATE_POOL_PATH",
         )
     )
     rate_card_path: Path = field(

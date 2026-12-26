@@ -1,0 +1,19 @@
+{
+    "experiment": "Trend Scout E3 Normalized",
+    "topics": 50,
+    "historical_weeks": 288,
+    "reliable_cutoff": "2019-03-25",
+    "validation_weeks": 8,
+    "test_weeks": 8,
+    "forecast_horizon": 4,
+    "selected_methods": {
+        "topic_post_penetration": "last_week",
+        "topic_creator_penetration": "seasonal_naive_52"
+    },
+    "targets": [
+        "topic_post_penetration",
+        "topic_creator_penetration"
+    ],
+    "units": "Percentage points for reported errors",
+    "note": "Historical point forecasts based on reliable weekly observations through the cutoff."
+}

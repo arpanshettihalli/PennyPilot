@@ -180,7 +180,13 @@ class CampaignPlanner:
         )
         predicted_raw = _first(
             row,
-            ["predicted_likes", "expected_likes", "estimated_likes", "mean_predicted_likes"],
+            [
+                "predicted_next_post_likes",
+                "predicted_likes",
+                "expected_likes",
+                "estimated_likes",
+                "mean_predicted_likes",
+            ],
         )
         relative_raw = _first(
             row,
@@ -200,10 +206,10 @@ class CampaignPlanner:
 
         relevance_raw = _first(
             row,
-            ["relevance_score", "creator_relevance", "mean_relevance", "top3_mean_relevance"],
+            ["relevance_score", "creator_relevance", "top3_mean_relevance", "mean_relevance", "max_relevance"],
         )
         anomaly_raw = _first(row, ["anomaly_rate", "outlier_rate", "anomaly_fraction"])
-        anomaly_score_raw = _first(row, ["anomaly_score", "outlier_score", "mean_anomaly_score"])
+        anomaly_score_raw = _first(row, ["mean_anomaly_score", "anomaly_score", "outlier_score"])
         relevance = cls._numeric(relevance_raw, "relevance score") if relevance_raw is not None else None
         anomaly = (
             min(1.0, max(0.0, cls._numeric(anomaly_raw, "anomaly rate")))
@@ -215,23 +221,33 @@ class CampaignPlanner:
             if anomaly_score_raw is not None
             else None
         )
-        score: float | None = predicted_likes
-        if score is not None and relevance is not None:
-            score *= min(1.0, max(0.0, relevance))
-        if score is not None and anomaly is not None:
-            score *= 1.0 - anomaly
-        category = _first(row, ["creator_category", "category", "niche"], "Unspecified")
+        # Preserve the original saved optimization objective when present in candidate_pool.csv
+        utility_raw = _first(row, ["utility_per_post", "risk_adjusted_likes_per_post"])
+        if utility_raw is not None:
+            score: float | None = max(0.0, cls._numeric(utility_raw, "utility per post"))
+        else:
+            score = predicted_likes
+            if score is not None and relevance is not None:
+                score *= min(1.0, max(0.0, relevance))
+            if score is not None and anomaly is not None:
+                score *= 1.0 - anomaly
+        category = _first(row, ["creator_category", "category", "niche", "price_band"], "Unspecified")
+        price_band = _first(row, ["price_band"], None)
         history_count_raw = _first(row, ["history_posts", "post_history_count", "num_posts"])
         history_count = int(cls._numeric(history_count_raw, "history posts")) if history_count_raw is not None else None
+        posts_scored_raw = _first(row, ["posts_scored"])
+        posts_scored = int(cls._numeric(posts_scored_raw, "posts scored")) if posts_scored_raw is not None else None
         return {
             "creator": creator,
             "followers": int(followers),
             "category": str(category),
+            "price_band": str(price_band) if price_band is not None else None,
             "historical_median_likes": round(median_likes, 2) if median_likes is not None else None,
             "predicted_likes": round(predicted_likes, 2) if predicted_likes is not None else None,
             "predicted_relative_performance": round(relative, 5) if relative is not None else None,
             "has_gru_prediction": predicted_likes is not None,
             "history_posts": history_count,
+            "posts_scored": posts_scored,
             "relevance_score": round(relevance, 4) if relevance is not None else None,
             "anomaly_rate": round(anomaly, 4) if anomaly is not None else None,
             "anomaly_score": round(anomaly_score, 5) if anomaly_score is not None else None,
