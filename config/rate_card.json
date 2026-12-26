@@ -1,0 +1,16 @@
+{
+  "currency": "INR",
+  "pricing": [
+    {"max_followers_exclusive": 10000, "price_per_post": 5000},
+    {"max_followers_exclusive": 50000, "price_per_post": 12000},
+    {"max_followers_exclusive": 250000, "price_per_post": 40000},
+    {"max_followers_exclusive": 1000000, "price_per_post": 120000},
+    {"max_followers_exclusive": null, "price_per_post": 300000}
+  ],
+  "constraints": {
+    "minimum_distinct_creators": 4,
+    "maximum_posts_per_creator": 3,
+    "maximum_creators_with_1m_plus_followers": 2,
+    "maximum_budget_fraction_per_creator": 0.35
+  }
+}

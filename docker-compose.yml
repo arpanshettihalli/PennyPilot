@@ -1,0 +1,104 @@
+services:
+  # Private Ollama inference service (NEVER exposed to the public internet)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: pennypilot-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - pennypilot_internal
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+    # Uncomment below if deploying on an NVIDIA GPU host:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # One-shot model pull job: downloads OLLAMA_MODEL once into the persistent volume
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: pennypilot-ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:2b}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "Ensuring model $${OLLAMA_MODEL} is available in persistent storage..."
+        ollama show "$${OLLAMA_MODEL}" >/dev/null 2>&1 || ollama pull "$${OLLAMA_MODEL}"
+        echo "Model $${OLLAMA_MODEL} is ready."
+    restart: "no"
+    networks:
+      - pennypilot_internal
+
+  # FastAPI backend + ML agents + OR-Tools planner + conversational orchestrator
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: pennypilot-backend
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      PENNYPILOT_CORS_ORIGINS: ${PENNYPILOT_CORS_ORIGINS:-http://localhost:8080}
+      PENNYPILOT_MODELS_DIR: /app/models
+      PENNYPILOT_CANDIDATE_POOL_PATH: /app/docs/reference_results/candidate_pool.csv
+      PENNYPILOT_RATE_CARD_PATH: /app/config/rate_card.json
+      PENNYPILOT_DATABASE_PATH: /app/data/pennypilot.db
+      PENNYPILOT_APPROVALS_DIR: /app/data/approved_campaigns
+      PENNYPILOT_PRELOAD_MODELS: "true"
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:2b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-120}
+      OLLAMA_MAX_TOOL_ROUNDS: ${OLLAMA_MAX_TOOL_ROUNDS:-6}
+    volumes:
+      # Mount pre-trained Google Drive artifacts read-only (never retrained or overwritten)
+      - ./models:/app/models:ro
+      - ./docs/reference_results:/app/docs/reference_results:ro
+      # Persistent SQLite DB and human-approved campaign snapshots
+      - ./data:/app/data
+    networks:
+      - pennypilot_internal
+      - pennypilot_public
+
+  # Hosted React + Vite frontend served by Nginx (reverse-proxies /api to backend)
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: ""
+    container_name: pennypilot-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    networks:
+      - pennypilot_public
+
+volumes:
+  ollama_data:
+
+networks:
+  # Private network between FastAPI backend and Ollama (no public exposure)
+  pennypilot_internal:
+    internal: true
+  pennypilot_public:
