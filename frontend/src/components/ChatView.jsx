@@ -4,13 +4,12 @@ import { apiRequest } from '../api.js';
 import { StatusBadge } from './StatusBadge.jsx';
 
 const SUGGESTED_PROMPTS = [
-  'Find suitable fitness influencers with a budget of ₹5 lakh.',
   'Remove the creator with the highest anomaly score.',
   'Allocate the remaining budget among the most relevant creators.',
   'Show me the current campaign summary and check all constraints.',
 ];
 
-export function ChatView({ campaign, health, onCampaignUpdated }) {
+export function ChatView({ campaign, health, onResume, onBusy, onCampaignUpdated }) {
   const [conversations, setConversations] = useState([]);
   const [activeConvId, setActiveConvId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -26,8 +25,8 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
     try {
       const data = await apiRequest('/api/conversations');
       setConversations(data.conversations || []);
-    } catch {
-      // ignore transient errors
+    } catch (e) {
+      setError(e.message);
     }
   };
 
@@ -40,17 +39,28 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
   }, [messages, sending]);
 
   const openConversation = async (convId) => {
+    if (sending) return;
+    setSending(true);
+    onBusy(true);
     setError('');
     try {
       const data = await apiRequest(`/api/chat/${convId}`);
+      if (data.campaign_id && data.campaign_id !== campaign?.id) {
+        onCampaignUpdated(await apiRequest(`/api/campaigns/${data.campaign_id}`));
+      }
       setActiveConvId(convId);
+      setInput('');
       setMessages(data.messages || []);
     } catch (e) {
       setError(e.message);
+    } finally {
+      setSending(false);
+      onBusy(false);
     }
   };
 
   const startNew = () => {
+    setInput('');
     setActiveConvId(null);
     setMessages([]);
     setError('');
@@ -62,6 +72,7 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
     setError('');
     setInput('');
     setSending(true);
+    onBusy(true);
     const optimisticUser = { id: `tmp_${Date.now()}`, role: 'user', content: text };
     setMessages((prev) => [...prev, optimisticUser]);
 
@@ -94,30 +105,31 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
       ]);
     } finally {
       setSending(false);
+      onBusy(false);
     }
   };
 
   return (
-    <div className="chat-layout">
-      <aside className="panel chat-sidebar">
-        <div className="panel-heading">
+    <div className="chat-shell">
+      <aside className="chat-history">
+        <div className="card-head">
           <div>
             <div className="eyebrow">HISTORY</div>
             <h2>Conversations</h2>
           </div>
-          <button className="icon-btn" onClick={startNew} title="New conversation">
+          <button className="btn btn-ghost btn-sm" disabled={sending} onClick={startNew} title="New conversation">
             <Plus size={16} />
           </button>
         </div>
-        <div className="conv-list">
+        <div className="chat-history-list">
           {!conversations.length ? (
-            <p className="muted">Start a conversation to plan with PennyPilot.</p>
+            <p className="text-muted">Start a conversation to plan with PennyPilot.</p>
           ) : (
             conversations.map((c) => (
               <button
                 key={c.id}
-                className={`list-item-btn ${activeConvId === c.id ? 'active' : ''}`}
-                onClick={() => openConversation(c.id)}
+                className={`conv-btn ${activeConvId === c.id ? 'active' : ''}`}
+                disabled={sending} onClick={() => openConversation(c.id)}
               >
                 <div>
                   <strong>{c.title}</strong>
@@ -129,49 +141,53 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
         </div>
       </aside>
 
-      <section className="panel chat-main">
-        <div className="panel-heading">
+      <section className="chat-panel">
+        <div className="card-head">
           <div>
-            <div className="eyebrow">CONVERSATIONAL AGENT</div>
-            <h2>PennyPilot AI Strategist ({ollamaHealth?.model || 'Qwen3.5'})</h2>
+            <div className="eyebrow">PennyPilot Assistant</div>
+            <h2>{campaign?.brand_name || campaign?.brief?.slice(0, 50) || 'Plan a campaign'}</h2>
           </div>
+          {campaign && <button className="btn btn-secondary btn-sm" disabled={sending} onClick={onResume}>
+            {campaign.status === 'approved' ? 'View approval' : campaign.plan ? 'View budget plan' : 'Open campaign'}
+          </button>}
           <StatusBadge
             status={ollamaHealth?.status || 'unavailable'}
-            label={ollamaHealth?.available ? 'Ollama Ready' : 'LLM Unavailable'}
+            label={ollamaHealth?.available ? 'Ready' : 'Offline'}
           />
         </div>
 
         {!ollamaHealth?.available && (
-          <div className="notice strong-warn">
+          <div className="callout callout-info callout-warn">
             <CircleAlert size={16} />
             <div>
               <strong>Conversational model offline:</strong>{' '}
               {ollamaHealth?.detail || 'The private server-side Ollama service is unreachable.'} All
-              other tabs (dashboard, agents, creator review, planner, approval) remain usable.
+              other campaign tools remain usable.
             </div>
           </div>
         )}
 
         {error && (
-          <div className="alert error mt-8">
+          <div className="callout callout-danger error mt-8">
             <CircleAlert size={15} />
             <span>{error}</span>
             <button onClick={() => setError('')}>Dismiss</button>
           </div>
         )}
 
-        <div className="chat-messages">
+        <div className="chat-stream">
           {messages.length === 0 && (
             <div className="chat-empty">
               <div className="empty-art"><Bot size={26} /></div>
               <strong>Ask PennyPilot to plan, audit, or optimize</strong>
-              <p className="muted">
-                Responses use real FastAPI tool calls against the saved ML agents and OR-Tools solver.
-                No numbers are fabricated.
+              <p className="text-muted">
+                {campaign ? 'Requests to edit this campaign update its saved plan. Review changes before approval.' :
+                  'Enter your product, audience and budget in rupees. Asking for a plan creates a saved campaign. To test without saving, try the budget preview on Overview.'}
               </p>
               <div className="suggestion-grid">
-                {SUGGESTED_PROMPTS.map((prompt) => (
-                  <button key={prompt} className="chip-btn" onClick={() => sendMessage(prompt)}>
+                {(campaign?.plan ? SUGGESTED_PROMPTS : campaign
+                  ? ['Build a plan using the saved campaign budget.'] : []).map((prompt) => (
+                  <button key={prompt} className="btn btn-secondary btn-sm" disabled={sending} onClick={() => sendMessage(prompt)}>
                     {prompt}
                   </button>
                 ))}
@@ -184,9 +200,9 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
               const key = msg.id || idx;
               const open = !!expandedTools[key];
               return (
-                <div className="tool-card" key={key}>
+                <div className="tool-note" key={key}>
                   <button
-                    className="tool-card-head"
+                    className="tool-note-head"
                     onClick={() => setExpandedTools((p) => ({ ...p, [key]: !p[key] }))}
                   >
                     <Wrench size={13} />
@@ -205,15 +221,15 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
                 </div>
               );
             }
-            if (msg.role === 'assistant' && !msg.content && msg.tool_calls?.length) {
+            if (msg.role === 'assistant' && msg.tool_calls?.length) {
               return null;
             }
             return (
-              <div className={`chat-bubble ${msg.role}`} key={msg.id || idx}>
-                <div className="bubble-icon">
+              <div className={`msg ${msg.role}`} key={msg.id || idx}>
+                <div className="msg-avatar">
                   {msg.role === 'user' ? <User size={15} /> : msg.role === 'system' ? <CircleAlert size={15} /> : <Bot size={15} />}
                 </div>
-                <div className="bubble-body">
+                <div className="msg-bubble">
                   <div className="bubble-meta">{msg.role === 'user' ? 'You' : msg.role === 'system' ? 'System' : 'PennyPilot'}</div>
                   <div className="bubble-text">{msg.content}</div>
                 </div>
@@ -222,10 +238,10 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
           })}
 
           {sending && (
-            <div className="chat-bubble assistant">
-              <div className="bubble-icon"><LoaderCircle className="spin" size={15} /></div>
-              <div className="bubble-body">
-                <div className="bubble-text muted">Consulting agents & thinking…</div>
+            <div className="msg assistant">
+              <div className="msg-avatar"><LoaderCircle className="spin" size={15} /></div>
+              <div className="msg-bubble">
+                <div className="bubble-text text-muted">Consulting agents & thinking…</div>
               </div>
             </div>
           )}
@@ -233,7 +249,7 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
         </div>
 
         <form
-          className="chat-input-bar"
+          className="chat-composer"
           onSubmit={(e) => {
             e.preventDefault();
             sendMessage();
@@ -245,7 +261,7 @@ export function ChatView({ campaign, health, onCampaignUpdated }) {
             placeholder="Describe your campaign or ask to adjust creators and budget..."
             disabled={sending}
           />
-          <button className="primary-button compact" type="submit" disabled={sending || !input.trim()}>
+          <button className="btn btn-primary btn-sm" type="submit" disabled={sending || !input.trim()}>
             <Send size={15} /> Send
           </button>
         </form>

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 from src.database.session import Database
@@ -95,6 +96,15 @@ class Repository:
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
         return self._serialize_campaign(row) if row else None
 
+    def list_campaign_summaries(self, limit: int, offset: int) -> list[dict[str, Any]]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, brand_name, brief, budget, status, updated_at "
+                "FROM campaigns ORDER BY updated_at DESC, id LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def list_campaigns(self, limit: int = 25) -> list[dict[str, Any]]:
         with self.db.connection() as conn:
             rows = conn.execute(
@@ -102,6 +112,21 @@ class Repository:
                 (max(1, min(int(limit), 100)),),
             ).fetchall()
         return [self._serialize_campaign(r) for r in rows]
+
+    def save_approval(self, campaign: dict[str, Any], record: dict[str, Any], path: Path) -> bool:
+        """Only persist the exact revision reviewed, even if another tab just made an edit."""
+        approved_at = record["approved_at_utc"]
+        with self.db.connection() as conn:
+            cur = conn.execute(
+                """UPDATE campaigns SET approval_json=?, status='approved', approved_at=?, updated_at=?
+                   WHERE id=? AND updated_at=? AND status <> 'approved'""",
+                (_dumps(record), approved_at, approved_at, campaign["id"], campaign["updated_at"]),
+            )
+            if not cur.rowcount:
+                return False
+            with path.open("x", encoding="utf-8") as output:
+                json.dump(record, output, indent=2, ensure_ascii=False)
+        return True
 
     def update_campaign(self, campaign_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
         allowed_text = {
@@ -116,6 +141,23 @@ class Repository:
             "status",
             "approved_at",
         }
+        current = self.get_campaign(campaign_id)
+        if not current:
+            return None
+        updates = {k: v for k, v in updates.items() if k in current and current[k] != v}
+        brief_fields = (allowed_text - {"status", "approved_at"}) | {"target_topics"}
+        if brief_fields & updates.keys() or "budget" in updates:
+            if brief_fields & updates.keys():
+                updates.setdefault("analysis", None)
+            elif current["analysis"]:
+                # Changing only the budget does not change the text MiniLM scored.
+                analysis = current["analysis"]
+                analysis.setdefault("campaign", {})["budget"] = updates["budget"]
+                updates.setdefault("analysis", analysis)
+            updates.setdefault("plan", None)
+            updates.setdefault("status", "draft")
+        if {"plan", "analysis", "status"} & updates.keys():
+            updates.update(approval=None, approved_at=None)
         fields: list[str] = []
         values: list[Any] = []
         for key, value in updates.items():

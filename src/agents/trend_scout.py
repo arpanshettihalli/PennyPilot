@@ -92,7 +92,9 @@ class TrendScout:
         return frame.head(limit).to_dict(orient="records")
 
     def _match_topics(self, records: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
-        tokens = {tok for tok in re.findall(r"[a-z0-9]+", query.lower()) if len(tok) >= 3}
+        words = re.findall(r"[a-z0-9]+", query.lower())
+        phrase = " " + " ".join(words) + " "
+        tokens = {w for w in words if len(w) >= 3} - {"and", "the", "for", "with", "our", "from", "this"}
         if not tokens:
             return records
         # Build keyword lookup from taxonomy if present
@@ -115,15 +117,11 @@ class TrendScout:
             kw_set = tax_keywords.get(topic_name, set())
             haystack = set(re.findall(r"[a-z0-9]+", topic_name)) | kw_set
             overlap = len(tokens & haystack)
-            if overlap == 0:
-                # Partial substring match for multi-word queries
-                overlap = sum(1 for tok in tokens if tok in topic_name or any(tok in k for k in kw_set))
+            overlap += sum(1 for kw in kw_set if " " in kw and f" {kw} " in phrase)
             if overlap > 0:
                 enriched = dict(row)
                 enriched["query_match_score"] = overlap
                 scored.append((overlap, -idx, enriched))
-        if not scored:
-            return records
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
         return [item[2] for item in scored]
 

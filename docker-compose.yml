@@ -8,6 +8,7 @@ services:
       - ollama_data:/root/.ollama
     networks:
       - pennypilot_internal
+      - ollama_egress
     healthcheck:
       test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
       interval: 15s
@@ -37,6 +38,7 @@ services:
       - /bin/sh
       - -c
       - |
+        set -e
         echo "Ensuring model $${OLLAMA_MODEL} is available in persistent storage..."
         ollama show "$${OLLAMA_MODEL}" >/dev/null 2>&1 || ollama pull "$${OLLAMA_MODEL}"
         echo "Model $${OLLAMA_MODEL} is ready."
@@ -66,7 +68,7 @@ services:
       PENNYPILOT_PRELOAD_MODELS: "true"
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:2b}
-      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-120}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-360}
       OLLAMA_MAX_TOOL_ROUNDS: ${OLLAMA_MAX_TOOL_ROUNDS:-6}
     volumes:
       # Mount pre-trained Google Drive artifacts read-only (never retrained or overwritten)
@@ -98,6 +100,7 @@ volumes:
   ollama_data:
 
 networks:
+  ollama_egress:
   # Private network between FastAPI backend and Ollama (no public exposure)
   pennypilot_internal:
     internal: true

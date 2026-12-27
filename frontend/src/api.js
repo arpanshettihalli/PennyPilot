@@ -46,10 +46,15 @@ export async function apiRequest(path, options = {}) {
     throw err;
   }
   const body = await response.json().catch(() => ({}));
+  if (response.ok && !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('The API returned a web page. Check the /api proxy configuration.');
+  }
   if (!response.ok) {
     const detail = body?.detail;
     const message =
-      typeof detail === 'string'
+      Array.isArray(detail) ? detail.map(e => e.loc.slice(1).join('.') + ' ' + e.msg).join(', ')
+        : !detail && response.status >= 500 ? 'The PennyPilot server is starting or unavailable.'
+        : typeof detail === 'string'
         ? detail
         : detail?.error
         ? `${detail.error}${detail.reason ? ` (${detail.reason})` : ''}`

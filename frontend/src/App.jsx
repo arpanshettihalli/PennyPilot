@@ -1,33 +1,33 @@
-import React, { useEffect, useState } from 'react';
-import {
-  BadgeCheck,
-  Bot,
-  CircleAlert,
-  ClipboardCheck,
-  LayoutDashboard,
-  ShieldCheck,
-  Sparkles,
-  Users,
-  Wallet,
-} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bot, CircleAlert, FolderKanban, LayoutDashboard, Plus, Sparkles, Users } from 'lucide-react';
 import { apiRequest } from './api.js';
 import { DashboardView } from './components/DashboardView.jsx';
 import { BriefView } from './components/BriefView.jsx';
-import { AgentsView } from './components/AgentsView.jsx';
+import { CampaignList, CampaignSteps, Insights, resumeStep, titleOf } from './components/Workflow.jsx';
 import { CreatorsView } from './components/CreatorsView.jsx';
 import { PlannerView } from './components/PlannerView.jsx';
 import { ChatView } from './components/ChatView.jsx';
 import { ApprovalView } from './components/ApprovalView.jsx';
 
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'brief', label: 'Campaign Brief', icon: ClipboardCheck },
-  { id: 'agents', label: 'Agent Intelligence', icon: ShieldCheck },
-  { id: 'creators', label: 'Creator Selection', icon: Users },
-  { id: 'planner', label: 'Campaign Planner', icon: Wallet },
-  { id: 'chat', label: 'AI Assistant', icon: Bot },
-  { id: 'approval', label: 'Final Approval', icon: BadgeCheck },
+  ['dashboard', 'Overview', LayoutDashboard],
+  ['campaigns', 'My campaigns', FolderKanban],
+  ['new', 'Create campaign', Plus],
+  ['creators', 'Explore creators', Users],
+  ['chat', 'PennyPilot Assistant', Bot],
 ];
+
+async function campaignIndex() {
+  const rows = new Map();
+  for (let offset = 0; ; offset += 100) {
+    const { campaigns } = await apiRequest('/api/campaigns?summary=true&limit=100&offset=' + offset);
+    campaigns.forEach(c => rows.set(c.id, c));
+    if (campaigns.length < 100) return [...rows.values()];
+  }
+}
+
+const campaignPath = id => '/api/campaigns/' + encodeURIComponent(id);
+const lastCampaign = 'pennypilot.activeCampaign';
 
 export default function App() {
   const [tab, setTab] = useState('dashboard');
@@ -37,303 +37,289 @@ export default function App() {
   const [activity, setActivity] = useState([]);
   const [poolCreators, setPoolCreators] = useState([]);
   const [selected, setSelected] = useState({});
-  const [loading, setLoading] = useState('');
+  const [draft, setDraft] = useState(null);
+  const [loading, setLoading] = useState('opening');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [connectionError, setConnectionError] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const refreshId = useRef(0);
 
-  const refreshGlobal = async () => {
-    const [h, cs, act] = await Promise.allSettled([
-      apiRequest('/api/health'),
-      apiRequest('/api/campaigns'),
-      apiRequest('/api/activity'),
-    ]);
-    if (h.status === 'fulfilled') setHealth(h.value);
-    if (cs.status === 'fulfilled') setCampaigns(cs.value.campaigns || []);
-    if (act.status === 'fulfilled') setActivity(act.value.activity || []);
-  };
+  const picked = Object.entries(selected).filter(([, v]) => v.selected)
+    .map(([creator, v]) => ({ creator, post_count: v.post_count }));
+  const planned = campaign?.plan?.plan || [];
+  const pending = picked.length !== planned.length ||
+    planned.some(row => !selected[row.creator]?.selected || selected[row.creator].post_count !== row.post_count);
+  const dirty = !!draft;
+  const step = dirty ? 'brief' : pending ? 'creators' : resumeStep(campaign);
+  const inFlow = ['brief', 'agents', 'creators', 'planner', 'approval'].includes(tab);
+  const blocked = (dirty && ['agents', 'planner', 'approval', 'chat'].includes(tab)) ||
+    (pending && ['planner', 'approval', 'chat'].includes(tab));
+
+  function syncPlan(plan) {
+    setSelected(Object.fromEntries((plan?.plan || []).map(p => [p.creator, { selected: true, post_count: p.post_count }])));
+  }
+
+  function activate(data) {
+    setCampaign(data);
+    setDraft(null);
+    syncPlan(data?.plan);
+    if (data) sessionStorage.setItem(lastCampaign, data.id);
+    else sessionStorage.removeItem(lastCampaign);
+  }
+
+  async function refreshGlobal() {
+    const id = ++refreshId.current;
+    try {
+      const [cs, act] = await Promise.all([campaignIndex(), apiRequest('/api/activity')]);
+      if (id !== refreshId.current) return;
+      setCampaigns(cs);
+      setActivity(act.activity);
+    } catch (e) {
+      if (id === refreshId.current) setError('Could not refresh the campaign list. ' + e.message);
+    }
+  }
 
   useEffect(() => {
-    refreshGlobal();
-    apiRequest('/api/creators?limit=500')
-      .then((d) => setPoolCreators(d.creators || []))
-      .catch(() => {});
+    let stopped = false;
+    let timer;
+    let initialized = false;
+    async function connect() {
+      try {
+        const h = await apiRequest('/api/health');
+        if (stopped) return;
+        setHealth(h);
+        if (!initialized) {
+          const pool = await apiRequest('/api/creators?limit=500');
+          if (stopped) return;
+          setPoolCreators(pool.creators);
+          if (!pool.available) setError(pool.detail || 'Creator records are unavailable. You can still work on briefs.');
+          const id = sessionStorage.getItem(lastCampaign);
+          if (id) {
+            try {
+              const data = await apiRequest(campaignPath(id));
+              if (stopped) return;
+              activate(data);
+              setTab(resumeStep(data));
+            } catch (e) {
+              if (e.status !== 404) throw e;
+              sessionStorage.removeItem(lastCampaign);
+            }
+          }
+          initialized = true;
+          setLoading('');
+          refreshGlobal();
+        }
+        setConnectionError('');
+        if (Object.values(h.agents).some(a => a.status === 'loading')) timer = setTimeout(connect, 5000);
+        else if (!h.services?.conversational_agent?.available) timer = setTimeout(connect, 30000);
+      } catch (e) {
+        if (stopped) return;
+        setConnectionError(e.message);
+        timer = setTimeout(connect, 5000);
+      }
+    }
+    connect();
+    return () => { stopped = true; clearTimeout(timer); };
   }, []);
 
-  const syncSelectedFromPlan = (planObj) => {
-    if (!planObj?.plan) return;
-    const next = {};
-    planObj.plan.forEach((p) => {
-      next[p.creator] = { selected: true, post_count: Number(p.post_count || 1) };
-    });
-    setSelected(next);
-  };
+  useEffect(() => {
+    if (!dirty && !pending) return;
+    function warn(e) { e.preventDefault(); e.returnValue = true; }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, pending]);
 
-  const selectCampaign = async (campaignId) => {
-    setError('');
-    try {
-      const data = await apiRequest(`/api/campaigns/${campaignId}`);
-      setCampaign(data);
-      syncSelectedFromPlan(data.plan);
-    } catch (e) {
-      setError(e.message);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, error, notice]);
+
+  function canSwitch() {
+    return !(dirty || pending) || window.confirm('Discard unsaved brief and creator changes to switch campaigns?');
+  }
+
+  function navigate(target) {
+    if (loading) return;
+    if (target === 'new') {
+      if (!canSwitch()) return;
+      activate(null);
+      setChatOpen(false);
+      target = 'brief';
     }
-  };
-
-  const ensureCampaign = async (payload) => {
-    if (campaign?.id) {
-      const updated = await apiRequest(`/api/campaigns/${campaign.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-      setCampaign(updated);
-      return updated;
-    }
-    const created = await apiRequest('/api/campaigns', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    setCampaign(created);
-    return created;
-  };
-
-  const handleCreateNew = async (payload) => {
-    setLoading('save');
+    if (target === 'chat') setChatOpen(true);
+    if (target === 'campaigns' || target === 'dashboard') refreshGlobal();
     setError('');
+    setNotice('');
+    setTab(target === 'resume' ? step : target);
+  }
+
+  async function run(kind, task) {
+    if (loading) return;
+    setLoading(kind);
+    setError('');
+    setNotice('');
     try {
-      const created = await apiRequest('/api/campaigns', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      setCampaign(created);
-      setSelected({});
-      refreshGlobal();
+      await task();
     } catch (e) {
       setError(e.message);
     } finally {
       setLoading('');
     }
-  };
+  }
 
-  const handleSaveCampaign = async (payload) => {
-    setLoading('save');
-    setError('');
-    try {
-      await ensureCampaign(payload);
+  function selectCampaign(id) {
+    if (campaign?.id === id && (dirty || pending)) return navigate('resume');
+    if (!canSwitch()) return;
+    run('opening', async () => {
+      const data = await apiRequest(campaignPath(id));
+      activate(data);
+      setChatOpen(false);
+      setTab(resumeStep(data));
+    });
+  }
+
+  function saveBrief(payload, { copy = false, analyze = false, file } = {}) {
+    if (copy && pending && !canSwitch()) return;
+    run(analyze ? 'analysis' : 'save', async () => {
+      if (file && (!file.size || file.size > 5000000)) throw new Error('Choose a nonempty caption CSV of at most 5 MB.');
+      const body = file ? JSON.stringify({ captions_csv: await file.text() }) : undefined;
+      const update = !copy && campaign?.id;
+      const saved = await apiRequest(update ? campaignPath(campaign.id) : '/api/campaigns', {
+        method: update ? 'PATCH' : 'POST', body: JSON.stringify(payload),
+      });
+      setCampaign(saved);
+      sessionStorage.setItem(lastCampaign, saved.id);
+      if (copy || (!pending && !saved.plan)) setSelected({});
+      if (!update) setChatOpen(false);
+      if (!file) setDraft(null);
+      setNotice('Brief saved.');
       refreshGlobal();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading('');
-    }
-  };
-
-  const handleAnalyze = async (payload) => {
-    setLoading('analysis');
-    setError('');
-    try {
-      const c = await ensureCampaign(payload);
-      const res = await apiRequest(`/api/campaigns/${c.id}/analyze`, { method: 'POST' });
+      if (!analyze) return;
+      const res = await apiRequest(campaignPath(saved.id) + '/analyze', { method: 'POST', body });
       setCampaign(res.campaign);
-      if (res.creators?.length) setPoolCreators(res.creators);
+      if (!pending) syncPlan(res.campaign.plan);
+      setDraft(null);
+      setNotice('');
       setTab('agents');
       refreshGlobal();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading('');
+    });
+  }
+
+  function planCampaign(action, fillRemaining = false) {
+    if (dirty || (!campaign?.analysis && !campaign?.plan)) {
+      navigate('brief');
+      setNotice('Save and view insights first. Your creator choices will be kept.');
+      return;
     }
-  };
-
-  const toggleCreator = (name) =>
-    setSelected((prev) => ({
-      ...prev,
-      [name]: { selected: !prev[name]?.selected, post_count: prev[name]?.post_count || 1 },
-    }));
-
-  const setPosts = (name, count) =>
-    setSelected((prev) => ({
-      ...prev,
-      [name]: { selected: true, post_count: Number(count) },
-    }));
-
-  const handleOptimize = async () => {
-    setLoading('planner');
-    setError('');
-    try {
-      let c = campaign;
-      if (!c?.id) {
-        c = await apiRequest('/api/campaigns', {
-          method: 'POST',
-          body: JSON.stringify({
-            brief: 'Campaign created for budget optimization',
-            budget: 1000000,
-          }),
-        });
-        setCampaign(c);
-      }
-      const picked = Object.entries(selected)
-        .filter(([, v]) => v.selected)
-        .map(([creator, v]) => ({ creator, post_count: Number(v.post_count || 1) }));
-      const plan = await apiRequest(`/api/campaigns/${c.id}/plan`, {
-        method: 'POST',
-        body: JSON.stringify({ budget: c.budget, selected_creators: picked }),
-      });
-      setCampaign((prev) => ({ ...prev, plan, status: 'planned' }));
-      syncSelectedFromPlan(plan);
+    if (campaign.status === 'approved' && !window.confirm('Changing this plan will require a new approval. Continue?')) return;
+    run('planner', async () => {
+      const path = campaignPath(campaign.id);
+      const body = action || { selected_creators: picked, fill_remaining: fillRemaining };
+      await apiRequest(path + '/plan', { method: action ? 'PUT' : 'POST', body: JSON.stringify(body) });
+      const updated = await apiRequest(path);
+      activate(updated);
       setTab('planner');
+      if (!action) {
+        setNotice(updated.plan?.valid ? 'Budget plan saved. Review the allocation before approving.' : 'Plan saved for editing. Resolve the highlighted checks before review.');
+      }
       refreshGlobal();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading('');
-    }
-  };
+    });
+  }
 
-  const handleModifyAction = async (body) => {
-    if (!campaign?.id) return;
-    setLoading('planner');
-    setError('');
-    try {
-      const plan = await apiRequest(`/api/campaigns/${campaign.id}/plan`, {
-        method: 'PUT',
-        body: JSON.stringify({ ...body, budget: campaign.budget }),
-      });
-      setCampaign((prev) => ({ ...prev, plan, status: 'planned' }));
-      syncSelectedFromPlan(plan);
-      refreshGlobal();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading('');
-    }
-  };
-
-  const handleApprove = async (reviewerNote) => {
-    if (!campaign?.id) return;
-    setLoading('approve');
-    setError('');
-    try {
-      const res = await apiRequest(`/api/campaigns/${campaign.id}/approve`, {
+  function approve(reviewerNote) {
+    if (!campaign?.plan?.valid || pending || dirty) return;
+    run('approve', async () => {
+      const path = campaignPath(campaign.id);
+      await apiRequest(path + '/approve', {
         method: 'POST',
-        body: JSON.stringify({ explicit_confirmation: true, reviewer_note: reviewerNote }),
+        body: JSON.stringify({ explicit_confirmation: true, reviewed_at: campaign.updated_at, reviewer_note: reviewerNote }),
       });
-      setCampaign((prev) => ({ ...prev, status: 'approved', approved_at: res.approved_at }));
+      activate(await apiRequest(path));
       refreshGlobal();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading('');
-    }
-  };
+    });
+  }
 
-  const activeCreators = campaign?.analysis?.creators?.length
-    ? campaign.analysis.creators
-    : poolCreators;
-
+  const listProps = { campaign, campaigns, onSelectCampaign: selectCampaign, onNavigate: navigate };
   return (
-    <div className="app-frame">
+    <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark"><Sparkles size={19} /></div>
-          <div>
-            <strong>PennyPilot</strong>
-            <span>Campaign Intelligence</span>
-          </div>
+          <div><strong>PennyPilot</strong><span>Campaign planning</span></div>
         </div>
-        <nav className="nav-list">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              className={`nav-btn ${tab === id ? 'active' : ''}`}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={17} />
-              <span>{label}</span>
+        <nav className="nav-list" aria-label="Workspace">
+          {NAV_ITEMS.map(([id, label, Icon]) => (
+            <button key={id} disabled={!!loading}
+              className={'nav-item ' + (tab === id || (id === 'new' && tab === 'brief' && !campaign) ? 'active' : '')}
+              onClick={() => navigate(id)}>
+              <Icon size={17} /><span>{label}</span>
             </button>
           ))}
         </nav>
+        {(campaign || dirty || pending) && <div className="sidebar-active-campaign">
+          <small>Active campaign</small>
+          <button className="active-campaign-chip" disabled={!!loading} onClick={() => navigate('resume')}>
+            <strong>{titleOf(draft || campaign)}</strong>
+            <span>{dirty || pending ? 'Unsaved changes' : campaign?.status}</span>
+          </button>
+        </div>}
         <div className="sidebar-footer">
           <div className="top-meta">
-            <span className={`live-dot ${health?.status === 'available' ? 'ok' : health ? 'warn' : ''}`} />
-            {health ? `API ${health.status}` : 'Connecting…'}
+            <span className={'dot ' + (health?.status === 'available' ? 'ok' : health ? 'warn' : '')} />
+            {connectionError ? 'Retrying connection…' : health ? 'Connected' : 'Connecting…'}
           </div>
-          <small>v1.0 · Human-in-the-loop</small>
+          <small>Approval required · No automatic spending</small>
         </div>
       </aside>
-
-      <main className="content-area">
-        {error && (
-          <div className="alert error">
-            <CircleAlert size={16} />
-            <span>{error}</span>
-            <button onClick={() => setError('')}>Dismiss</button>
-          </div>
-        )}
-
-        {tab === 'dashboard' && (
-          <DashboardView
-            health={health}
-            campaign={campaign}
-            campaigns={campaigns}
-            activity={activity}
-            onSelectCampaign={selectCampaign}
-            onNavigate={setTab}
-          />
-        )}
-        {tab === 'brief' && (
-          <BriefView
-            campaign={campaign}
-            loading={loading}
-            onSaveCampaign={handleSaveCampaign}
-            onCreateNew={handleCreateNew}
-            onAnalyze={handleAnalyze}
-          />
-        )}
-        {tab === 'agents' && (
-          <AgentsView
-            health={health}
-            campaign={campaign}
-            analysis={campaign?.analysis}
-          />
-        )}
-        {tab === 'creators' && (
-          <CreatorsView
-            creators={activeCreators}
-            budget={campaign?.budget || 1000000}
-            selected={selected}
-            onToggle={toggleCreator}
-            onSetPosts={setPosts}
-            onOptimize={handleOptimize}
-            loading={loading}
-          />
-        )}
-        {tab === 'planner' && (
-          <PlannerView
-            plan={campaign?.plan}
-            budget={campaign?.budget || 1000000}
-            loading={loading}
-            onOptimize={handleOptimize}
-            onModifyAction={handleModifyAction}
-            onGoApproval={() => setTab('approval')}
-          />
-        )}
-        {tab === 'chat' && (
-          <ChatView
-            campaign={campaign}
-            health={health}
-            onCampaignUpdated={(updated) => {
-              setCampaign(updated);
-              syncSelectedFromPlan(updated.plan);
-              refreshGlobal();
-            }}
-          />
-        )}
-        {tab === 'approval' && (
-          <ApprovalView
-            campaign={campaign}
-            loading={loading}
-            onApprove={handleApprove}
-          />
-        )}
+      <main className="main-content" aria-busy={!!loading}>
+        {connectionError && <div className="callout callout-danger error" role="alert">{connectionError} Retrying automatically.</div>}
+        {error && <div className="callout callout-danger error" role="alert">
+          <CircleAlert size={16}/><span>{error}</span><button onClick={() => setError('')}>Dismiss</button>
+        </div>}
+        {notice && <div role="status" className="callout callout-info workflow-note">{notice}</div>}
+        {loading === 'opening' && <p role="status">Opening workspace…</p>}
+        {inFlow && <CampaignSteps {...{ campaign, tab, navigate, dirty, pending, loading }} />}
+        {blocked && <div className="callout callout-warn">
+          <span>{dirty ? 'Save your brief before continuing.' : 'Recalculate your creator changes before continuing.'}</span>
+          <button className="btn btn-secondary btn-sm" onClick={() => navigate(step)}>{dirty ? 'Edit brief' : 'Review selections'}</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => dirty ? setDraft(null) : syncPlan(campaign?.plan)}>
+            {dirty ? 'Discard brief edits' : 'Discard selection changes'}
+          </button>
+        </div>}
+        <div inert={loading && loading !== 'chat' ? '' : undefined}>
+          {tab === 'dashboard' && <DashboardView {...listProps} creators={poolCreators} health={health} activity={activity} hasDraft={dirty || pending}/>}
+          {tab === 'campaigns' && <CampaignList {...listProps} />}
+          {tab === 'brief' && <BriefView {...{ campaign, loading, draft }} setDraft={value => { setDraft(value); setNotice(''); }}
+            onSaveCampaign={payload => saveBrief(payload)}
+            onCreateNew={payload => saveBrief(payload, { copy: true })}
+            onAnalyze={(payload, file) => saveBrief(payload, { analyze: true, file })} />}
+          {!blocked && tab === 'agents' && campaign?.analysis && <Insights {...{ campaign, health, navigate, pending, loading }}
+            onOptimize={() => planCampaign()} />}
+          {tab === 'creators' && <CreatorsView
+            creators={!dirty && campaign?.analysis?.creators?.length ? campaign.analysis.creators : poolCreators}
+            evidence={dirty ? 'Showing saved research scores until you run the updated brief.' :
+              campaign?.analysis?.sample_limitation || health?.agents?.campaign_planner?.sample_limitation}
+            approved={campaign?.status === 'approved'}
+            budget={Number(draft?.budget ?? campaign?.budget) || null}
+            {...{ selected, loading, pending }}
+            needsBrief={dirty || (!campaign?.analysis && !campaign?.plan)}
+            onReset={() => syncPlan(campaign?.plan)}
+            onToggle={name => setSelected(prev => ({ ...prev, [name]: { selected: !prev[name]?.selected, post_count: prev[name]?.post_count || 1 } }))}
+            onSetPosts={(name, count) => setSelected(prev => ({ ...prev, [name]: { selected: true, post_count: Number(count) } }))}
+            onOptimize={fill => planCampaign(null, fill)} />}
+          {!blocked && tab === 'planner' && <PlannerView plan={campaign?.plan} budget={campaign?.budget}
+            loading={loading} onOptimize={() => planCampaign()} onModifyAction={planCampaign}
+            onGoApproval={() => navigate('approval')} />}
+          {chatOpen && <div hidden={tab !== 'chat' || blocked}>
+            <ChatView {...{ campaign, health }} onResume={() => navigate('resume')} onBusy={busy => setLoading(busy ? 'chat' : '')}
+              onCampaignUpdated={updated => {
+                activate(updated);
+                refreshGlobal();
+              }} />
+          </div>}
+          {!blocked && tab === 'approval' && <ApprovalView key={campaign?.updated_at}
+            campaign={campaign} loading={loading} onApprove={approve} />}
+        </div>
       </main>
     </div>
   );

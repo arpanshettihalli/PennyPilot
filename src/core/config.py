@@ -89,7 +89,7 @@ class Settings:
     )
     ollama_model: str = field(default_factory=lambda: os.getenv("OLLAMA_MODEL", "qwen3.5:2b").strip())
     ollama_timeout_seconds: float = field(
-        default_factory=lambda: float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
+        default_factory=lambda: float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "360"))
     )
     ollama_max_tool_rounds: int = field(
         default_factory=lambda: int(os.getenv("OLLAMA_MAX_TOOL_ROUNDS", "6"))

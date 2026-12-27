@@ -30,6 +30,10 @@ class CampaignUpdateRequest(BaseModel):
     restrictions: str | None = Field(default=None, max_length=2000)
 
 
+class CaptionInput(BaseModel):
+    captions_csv: str = Field(min_length=1, max_length=5_000_000)
+
+
 class PlanCreatorItem(BaseModel):
     creator: str = Field(min_length=1, max_length=200)
     post_count: int = Field(ge=1, le=3)
@@ -38,6 +42,7 @@ class PlanCreatorItem(BaseModel):
 
 
 class PlanRequest(BaseModel):
+    fill_remaining: bool = False
     budget: int | None = Field(default=None, gt=0, le=100_000_000)
     selected_creators: list[dict[str, Any]] = Field(default_factory=list)
     exclude_creators: list[str] = Field(default_factory=list)
@@ -54,9 +59,10 @@ class PlanModifyRequest(BaseModel):
 
 class ApproveCampaignRequest(BaseModel):
     explicit_confirmation: bool = Field(
-        default=False,
+        default=False, strict=True,
         description="Must be true to confirm explicit human approval.",
     )
+    reviewed_at: str | None = None
     reviewer_note: str = Field(default="", max_length=1000)
 
 
@@ -72,7 +78,7 @@ class LegacyOptimizeRequest(BaseModel):
     selected_creators: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class LegacyApproveRequest(BaseModel):
+class LegacyApproveRequest(ApproveCampaignRequest):
     plan: dict[str, Any]
     campaign_brief: str = ""
 

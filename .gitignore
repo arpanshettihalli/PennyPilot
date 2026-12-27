@@ -13,4 +13,5 @@ data/*.db-shm
 data/approved_campaigns/*.json
 !data/approved_campaigns/.gitkeep
 *.log
+docs/reference_results/creator_captions.csv
 .DS_Store

@@ -31,6 +31,7 @@ class OllamaClient:
     def __init__(self, base_url: str, model: str, timeout_seconds: float = 120.0):
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.cpu_only = False
         self.timeout_seconds = float(timeout_seconds)
 
     def _request_json(
@@ -115,8 +116,21 @@ class OllamaClient:
             "model": self.model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": temperature},
+            "think": False,
+            "options": {"temperature": temperature, "num_ctx": 8192},
         }
         if tools:
             payload["tools"] = tools
-        return self._request_json("POST", "/api/chat", payload=payload, timeout=self.timeout_seconds)
+        if self.cpu_only:
+            payload["options"]["num_gpu"] = 0
+        try:
+            return self._request_json("POST", "/api/chat", payload=payload, timeout=self.timeout_seconds)
+        except OllamaError as exc:
+            if self.cpu_only or "cuda error" not in str(exc).lower():
+                raise
+            # Only retry inference. No tool has been dispatched for this model call yet.
+            logger.warning("Ollama CUDA initialization failed. Retrying locally on CPU.")
+            payload["options"]["num_gpu"] = 0
+            response = self._request_json("POST", "/api/chat", payload=payload, timeout=self.timeout_seconds)
+            self.cpu_only = True
+            return response

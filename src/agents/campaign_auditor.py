@@ -233,6 +233,12 @@ class CampaignAuditor:
                 "indicators": [],
                 "warning": self.anomaly_error or "Isolation Forest anomaly model is not available.",
             }
+        for key in ("likes", "comments", "historical_median_likes", "historical_median_comments"):
+            raw = post.get(key)
+            if key == "historical_median_likes" and raw is None:
+                raw = post.get("usual_median_likes")
+            if raw is None or not isinstance(raw, (int, float)) or not math.isfinite(raw) or raw < 0:
+                raise ValueError(f"Provide a nonnegative numeric value for {key}.")
         features = self._features(post)
         missing = [column for column in self.anomaly_feature_order if column not in features]
         if missing:
@@ -284,6 +290,23 @@ class CampaignAuditor:
                 "The training dataset does not contain verified fraud labels."
             ),
         }
+
+    def score_campaign_captions(self, brief: str, groups: dict[str, list[str]]) -> dict[str, float]:
+        """Use the same normalized MiniLM cosine mean as the individual audit, in batches."""
+        if not self.relevance_available:
+            raise ValueError(self.relevance_error or "Caption scoring is unavailable.")
+        texts = [brief] + [text for group in groups.values() for text in group]
+        embeddings = self.embedding_model.encode(
+            texts, batch_size=32, normalize_embeddings=True, show_progress_bar=False,
+        )
+        similarities = np.asarray(embeddings[1:]) @ np.asarray(embeddings[0])
+        scores = {}
+        start = 0
+        for name, captions in groups.items():
+            end = start + len(captions)
+            scores[name] = round(float(np.mean(similarities[start:end])), 4)
+            start = end
+        return scores
 
     def score_relevance(self, campaign_brief: str, captions: list[str]) -> dict[str, Any]:
         cleaned = [str(c).strip() for c in captions if str(c).strip()]
@@ -346,12 +369,12 @@ class CampaignAuditor:
         captions: list[str],
         creator_name: str | None = None,
     ) -> dict[str, Any]:
-        anomaly = self.score_anomaly(post) if post else self.score_anomaly({}) if self.anomaly_available else {
+        anomaly = self.score_anomaly(post) if post else {
             "available": False,
             "anomaly_flag": None,
             "anomaly_score": None,
             "risk_summary": "no_post_metrics_supplied",
-            "warning": self.anomaly_error or "Anomaly model unavailable.",
+            "warning": self.anomaly_error or "Provide post metrics to check engagement.",
         }
         relevance = self.score_relevance(campaign_brief, captions)
         signals: list[str] = []

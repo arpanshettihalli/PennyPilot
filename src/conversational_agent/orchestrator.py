@@ -11,6 +11,7 @@ from src.conversational_agent.ollama_client import (
     OllamaUnavailableError,
 )
 from src.conversational_agent.prompts import build_system_message
+from src.conversational_agent.replies import plan_reply
 from src.conversational_agent.tools import TOOL_DEFINITIONS, ToolExecutor
 from src.database.models import Repository
 
@@ -38,25 +39,13 @@ class ConversationalOrchestrator:
         campaign: dict[str, Any] | None,
     ) -> list[dict[str, Any]]:
         messages: list[dict[str, Any]] = [build_system_message(campaign)]
-        for msg in conversation.get("messages", [])[-30:]:
-            role = msg["role"]
-            if role == "tool":
-                messages.append(
-                    {
-                        "role": "tool",
-                        "content": json.dumps(msg.get("tool_result") or {"content": msg["content"]}, ensure_ascii=False),
-                    }
-                )
-            elif role == "assistant" and msg.get("tool_calls"):
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": msg.get("content") or "",
-                        "tool_calls": msg["tool_calls"],
-                    }
-                )
-            else:
-                messages.append({"role": role, "content": msg.get("content") or ""})
+        # Persist full history but avoid replaying large or outdated tool results.
+        history = [m for m in conversation.get("messages", [])
+                   if m["role"] in {"user", "assistant"} and not m.get("tool_calls")]
+        for msg in history[-7:-1]:
+            messages.append({"role": msg["role"], "content": msg["content"][:450]})
+        if history:
+            messages.append({"role": "user", "content": history[-1]["content"]})
         return messages
 
     def run_turn(
@@ -70,6 +59,10 @@ class ConversationalOrchestrator:
             raise ValueError("Message cannot be empty.")
 
         conversation = self.repo.get_conversation(conversation_id) if conversation_id else None
+        if campaign_id and not self.repo.get_campaign(campaign_id):
+            raise ValueError("Choose an existing campaign or start a new one.")
+        if conversation_id and not conversation:
+            raise ValueError("Conversation not found.")
         if conversation is None:
             title = clean_msg[:60] + ("..." if len(clean_msg) > 60 else "")
             conversation = self.repo.create_conversation(
@@ -78,6 +71,8 @@ class ConversationalOrchestrator:
                 conversation_id=conversation_id,
             )
         active_conv_id = conversation["id"]
+        if conversation.get("campaign_id") and campaign_id and campaign_id != conversation["campaign_id"]:
+            raise ValueError("Open the linked campaign or start a new conversation.")
         active_campaign_id = campaign_id or conversation.get("campaign_id")
         if active_campaign_id and conversation.get("campaign_id") != active_campaign_id:
             self.repo.link_conversation_campaign(active_conv_id, active_campaign_id)
@@ -99,7 +94,11 @@ class ConversationalOrchestrator:
                 tool_calls = assistant_msg.get("tool_calls") or []
 
                 if not tool_calls:
-                    final_text = content or "I completed your request, but the model returned an empty reply."
+                    current = self.repo.get_campaign(active_campaign_id) if active_campaign_id else None
+                    if current and current["plan"] and not tool_activity and any(ch.isdigit() for ch in content):
+                        final_text = plan_reply(current["plan"], clean_msg, current["status"] == "approved")
+                    else:
+                        final_text = content or "Please clarify the campaign or change you want."
                     self.repo.add_message(active_conv_id, role="assistant", content=final_text)
                     break
 
@@ -107,7 +106,7 @@ class ConversationalOrchestrator:
                 self.repo.add_message(
                     active_conv_id,
                     role="assistant",
-                    content=content,
+                    content="",
                     tool_calls=tool_calls,
                 )
                 llm_messages.append(
@@ -125,6 +124,7 @@ class ConversationalOrchestrator:
                     result, updated_campaign_id = self.tools.execute(
                         tool_name=tool_name,
                         raw_args=tool_args,
+                        user_message=clean_msg,
                         campaign_id=active_campaign_id,
                     )
                     if updated_campaign_id and updated_campaign_id != active_campaign_id:
@@ -141,7 +141,7 @@ class ConversationalOrchestrator:
                     llm_messages.append(
                         {
                             "role": "tool",
-                            "content": json.dumps(result, ensure_ascii=False),
+                            "content": _tool_context(result),
                         }
                     )
                     tool_activity.append(
@@ -154,6 +154,37 @@ class ConversationalOrchestrator:
                             "result": result,
                         }
                     )
+                # A completed edit needs no additional generation or model arithmetic.
+                last = tool_activity[-1]
+                result = last["result"]
+                if last["ok"] and last["tool_name"] in {"generate_campaign_plan", "modify_campaign_plan"}:
+                    final_text = plan_reply(result, clean_msg)
+                elif last["ok"] and last["tool_name"] == "get_campaign_summary" and result["campaign"]["plan"]:
+                    final_text = plan_reply(result["campaign"]["plan"], clean_msg,
+                                            result["campaign"]["status"] == "approved")
+                elif last["ok"] and "saved_creator" in result:
+                    row = result["saved_creator"]
+                    details = [f"@{row['creator']} · {row['followers']:,} historical followers"]
+                    if row["predicted_likes"] is not None:
+                        details.append(f"Estimated likes per post — {row['predicted_likes']:,.0f}")
+                    if row.get("relevance_score") is not None:
+                        details.append(f"Caption similarity ({result['source']}) — {row['relevance_score']:.3f}")
+                    if row.get("anomaly_rate") is not None:
+                        details.append(f"Unusual engagement in {row['anomaly_rate']:.1%} of reviewed posts. "
+                                       "Review the posts before drawing conclusions.")
+                    final_text = "\n".join(details)
+                elif last["ok"] and last["tool_name"] == "validate_campaign_constraints":
+                    final_text = "\n".join(
+                        f"{'Pass' if check['passed'] else 'Check'} — {check['name']} "
+                        f"({check['actual']}, required {check['rule']})" for check in result["checks"]
+                    )
+                    if result.get("errors"):
+                        final_text += "\n" + "\n".join(result["errors"])
+                elif not last["ok"]:
+                    final_text = "I couldn't complete that step. " + (result.get("error") or result.get("detail") or "No data was available.")
+                if final_text:
+                    self.repo.add_message(active_conv_id, role="assistant", content=final_text)
+                    break
             else:
                 final_text = (
                     "I reached the maximum tool-execution rounds for this turn. "
@@ -175,6 +206,24 @@ class ConversationalOrchestrator:
             "ollama_available": True,
             "model": self.ollama.model,
         }
+
+
+def _tool_context(result: dict[str, Any]) -> str:
+    # Keep full results in SQLite, but send only decision inputs to the model.
+    data = {k: v for k, v in result.items() if k not in {
+        "weekly_forecasts", "metadata", "rejected_candidates", "creators", "trends"
+    }}
+    if "creators" in result:
+        data["candidate_preview"] = result["creators"][:4]
+    if "trends" in result:
+        data["historical_topics"] = result["trends"].get("topics", [])[:4]
+    if isinstance(data.get("topics"), list):
+        data["topics"] = data["topics"][:6]
+    if isinstance(data.get("plan"), list):
+        data["plan"] = [{k: row.get(k) for k in (
+            "creator", "post_count", "total_cost", "predicted_likes", "anomaly_rate", "relevance_score"
+        )} for row in data["plan"][:20]]
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _compact_preview(result: dict[str, Any]) -> str:

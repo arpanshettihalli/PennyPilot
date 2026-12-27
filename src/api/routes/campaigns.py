@@ -10,6 +10,7 @@ from src.api.dependencies import get_app_settings, get_model_registry, get_repos
 from src.api.schemas.campaign import (
     ApproveCampaignRequest,
     CampaignCreateRequest,
+    CaptionInput,
     CampaignUpdateRequest,
     LegacyApproveRequest,
     LegacyCampaignAnalyzeRequest,
@@ -17,61 +18,12 @@ from src.api.schemas.campaign import (
     PlanModifyRequest,
     PlanRequest,
 )
+from src.agents.analysis import run_analysis
 from src.core.config import Settings
 from src.core.model_loader import ModelRegistry
 from src.database.models import Repository
 
 router = APIRouter(prefix="/api", tags=["campaigns"])
-
-
-def _run_analysis(
-    brief: str,
-    budget: int,
-    audience: str,
-    objective: str,
-    registry: ModelRegistry,
-    topic_filter: str | None = None,
-) -> dict[str, Any]:
-    trend_data = registry.trend_scout.get_forecast(limit=50, query=topic_filter or brief)
-    candidates = registry.planner.list_candidates(limit=500)
-    enriched: list[dict[str, Any]] = []
-    for c in candidates:
-        row = dict(c)
-        raw_captions = row.get("captions") or ""
-        if isinstance(raw_captions, str):
-            captions = [s.strip() for s in raw_captions.split(" || ") if s.strip()]
-        elif isinstance(raw_captions, list):
-            captions = [str(s) for s in raw_captions if str(s).strip()]
-        else:
-            captions = []
-        if captions and registry.auditor.relevance_available:
-            rel = registry.auditor.score_relevance(brief, captions)
-            if rel.get("creator_relevance") is not None:
-                row["brief_relevance"] = rel["creator_relevance"]
-                row["relevance_score"] = rel["creator_relevance"]
-        enriched.append(row)
-
-    return {
-        "campaign": {
-            "brief": brief,
-            "budget": budget,
-            "audience": audience,
-            "objective": objective,
-        },
-        "trends": trend_data,
-        "creators": enriched,
-        "creator_count": len(enriched),
-        "gru_prediction_count": registry.planner.gru_prediction_count,
-        "sample_limitation": registry.planner.sample_limitation_note(),
-        "auditor": {
-            "anomaly_available": registry.auditor.anomaly_available,
-            "relevance_available": registry.auditor.relevance_available,
-            "note": (
-                "Anomaly flags indicate unusual engagement patterns, NOT confirmed fraud. "
-                "Semantic relevance scores are cosine similarities, NOT probabilities."
-            ),
-        },
-    }
 
 
 @router.get("/creators")
@@ -105,9 +57,13 @@ def list_creators(
 
 @router.get("/campaigns")
 def list_campaigns(
+    summary: bool = False,
+    offset: int = Query(default=0, ge=0),
     limit: int = Query(default=25, ge=1, le=100),
     repo: Repository = Depends(get_repository),
 ):
+    if summary:
+        return {"campaigns": repo.list_campaign_summaries(limit, offset)}
     return {"campaigns": repo.list_campaigns(limit=limit)}
 
 
@@ -136,11 +92,12 @@ def update_campaign(
     request: CampaignUpdateRequest,
     repo: Repository = Depends(get_repository),
 ):
-    updates = request.model_dump(exclude_unset=True)
+    updates = request.model_dump(exclude_unset=True, exclude_none=True)
     updated = repo.update_campaign(campaign_id, updates)
     if not updated:
         raise HTTPException(status_code=404, detail=f"Campaign '{campaign_id}' not found.")
-    repo.log_activity(campaign_id, "campaign_updated", "Campaign brief updated")
+    if updates and updated["status"] == "draft":
+        repo.log_activity(campaign_id, "campaign_updated", "Campaign brief updated")
     return updated
 
 
@@ -166,6 +123,7 @@ def get_recent_activity(
 @router.post("/campaigns/{campaign_id}/analyze")
 def analyze_campaign_by_id(
     campaign_id: str,
+    request: CaptionInput | None = None,
     registry: ModelRegistry = Depends(get_model_registry),
     repo: Repository = Depends(get_repository),
 ):
@@ -173,21 +131,32 @@ def analyze_campaign_by_id(
     if not campaign:
         raise HTTPException(status_code=404, detail=f"Campaign '{campaign_id}' not found.")
     topic_filter = ", ".join(campaign.get("target_topics") or []) or None
-    analysis = _run_analysis(
-        brief=campaign["brief"],
-        budget=campaign["budget"],
-        audience=campaign["target_audience"],
-        objective=campaign["objective"],
-        registry=registry,
-        topic_filter=topic_filter,
-    )
-    updated = repo.update_campaign(campaign_id, {"analysis": analysis, "status": "analyzed"})
+    try:
+        analysis = run_analysis(
+            brief=campaign["brief"],
+            budget=campaign["budget"],
+            audience=campaign["target_audience"],
+            objective=campaign["objective"],
+            registry=registry,
+            topic_filter=topic_filter,
+            captions_csv=request.captions_csv if request else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # A different set of caption scores requires a fresh allocation.
+    updates = {"analysis": analysis, "status": "analyzed"}
+    if campaign.get("plan"):
+        if campaign.get("analysis") != analysis:
+            updates["plan"] = None
+        else:
+            updates["status"] = campaign["status"]
+    updated = repo.update_campaign(campaign_id, updates)
     repo.log_activity(
         campaign_id,
         "campaign_analyzed",
         f"Analyzed campaign across {analysis['creator_count']} creators and Trend Scout",
     )
-    return {"campaign": updated, **analysis}
+    return {**analysis, "campaign": updated}
 
 
 @router.post("/campaigns/{campaign_id}/plan")
@@ -206,18 +175,13 @@ def generate_campaign_plan(
             detail=registry.planner.load_error or "Saved candidate pool is unavailable.",
         )
     budget = int(request.budget or campaign["budget"])
-    # Pass live brief-relevance overrides if analyzed
-    rel_overrides: dict[str, float] = {}
-    if campaign.get("analysis"):
-        for c in (campaign["analysis"].get("creators") or []):
-            if c.get("brief_relevance") is not None:
-                rel_overrides[c["creator"]] = float(c["brief_relevance"])
     try:
-        plan = registry.planner.optimize(
+        plan = registry.planner.plan_campaign(
+            campaign,
             budget=budget,
+            fill_remaining=request.fill_remaining,
             selected_creators=request.selected_creators or None,
             exclude_creators=request.exclude_creators or None,
-            relevance_overrides=rel_overrides or None,
             topic_filter=request.topic_filter,
         )
     except ValueError as exc:
@@ -243,22 +207,12 @@ def modify_campaign_plan(
         raise HTTPException(status_code=404, detail=f"Campaign '{campaign_id}' not found.")
     budget = int(request.budget or campaign["budget"])
     try:
-        if request.action:
-            current_items = (campaign.get("plan") or {}).get("plan") or []
-            plan = registry.planner.modify_plan(
-                budget=budget,
-                current_plan_items=current_items,
-                action=request.action,
-                creator_name=request.creator_name,
-                post_count=request.post_count,
-            )
-        elif request.selected_creators is not None:
-            plan = registry.planner.optimize(
-                budget=budget,
-                selected_creators=request.selected_creators,
-            )
-        else:
-            raise HTTPException(status_code=400, detail="Provide either 'action' or 'selected_creators'.")
+        if not request.action and request.selected_creators is None:
+            raise HTTPException(status_code=400, detail="Provide an action or selection.")
+        plan = registry.planner.plan_campaign(
+            campaign, budget=budget, action=request.action, creator_name=request.creator_name,
+            post_count=request.post_count, selected_creators=request.selected_creators,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     repo.update_campaign(campaign_id, {"budget": budget, "plan": plan, "status": "planned"})
@@ -285,9 +239,13 @@ def approve_campaign(
             status_code=400,
             detail="Explicit human confirmation is required (set explicit_confirmation=true).",
         )
+    if request.reviewed_at and request.reviewed_at != campaign["updated_at"]:
+        raise HTTPException(status_code=409, detail="The campaign changed. Reopen it and review the latest plan.")
     plan = campaign.get("plan")
     if not plan:
         raise HTTPException(status_code=400, detail="Cannot approve a campaign before generating a plan.")
+    if plan.get("budget") != campaign["budget"]:
+        raise HTTPException(status_code=409, detail="Recalculate the plan for the current budget.")
     if not plan.get("valid"):
         raise HTTPException(
             status_code=400,
@@ -295,7 +253,7 @@ def approve_campaign(
         )
 
     now = datetime.now(timezone.utc)
-    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
     settings.approvals_dir.mkdir(parents=True, exist_ok=True)
     path = settings.approvals_dir / f"approved_{campaign_id}_{stamp}.json"
     record = {
@@ -303,15 +261,17 @@ def approve_campaign(
         "campaign_id": campaign_id,
         "brand_name": campaign["brand_name"],
         "campaign_brief": campaign["brief"],
+        "reviewed_revision": campaign["updated_at"],
+        "requirements": {key: campaign[key] for key in (
+            "objective", "target_audience", "target_demographics", "target_topics",
+            "duration", "geography", "restrictions", "budget",
+        )},
         "reviewer_note": request.reviewer_note,
         "plan": plan,
         "approval": "Human-approved; no creator outreach, purchasing, or external execution performed.",
     }
-    path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
-    repo.update_campaign(
-        campaign_id,
-        {"status": "approved", "approval": record, "approved_at": now.isoformat()},
-    )
+    if not repo.save_approval(campaign, record, path):
+        raise HTTPException(status_code=409, detail="This version changed or was already approved. Reopen the campaign.")
     repo.log_activity(campaign_id, "campaign_approved", f"Approved and persisted to {path.name}")
     return {
         "approved": True,
@@ -333,7 +293,7 @@ def legacy_analyze_campaign(
             status_code=503,
             detail=registry.planner.load_error or "Saved candidate pool is unavailable.",
         )
-    return _run_analysis(
+    return run_analysis(
         brief=request.brief,
         budget=request.budget,
         audience=request.audience,
@@ -348,7 +308,7 @@ def legacy_optimize(
     registry: ModelRegistry = Depends(get_model_registry),
 ):
     try:
-        return registry.planner.optimize(request.budget, request.selected_creators)
+        return registry.planner.optimize(request.budget, request.selected_creators or None)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -358,29 +318,12 @@ def legacy_approve(
     request: LegacyApproveRequest,
     settings: Settings = Depends(get_app_settings),
 ):
-    if not request.plan.get("valid"):
-        raise HTTPException(status_code=400, detail="Cannot approve a plan that violates constraints.")
-    now = datetime.now(timezone.utc)
-    stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    settings.approvals_dir.mkdir(parents=True, exist_ok=True)
-    path = settings.approvals_dir / f"approved_campaign_{stamp}.json"
-    record = {
-        "approved_at_utc": now.isoformat(),
-        "campaign_brief": request.campaign_brief,
-        "plan": request.plan,
-        "approval": "Human-approved; no campaign is automatically executed.",
-    }
-    path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
-    return {
-        "approved": True,
-        "saved_to": str(path.name),
-        "message": "Campaign plan saved after explicit human approval.",
-    }
+    raise HTTPException(status_code=410, detail="Review the saved plan and confirm via /api/campaigns/{id}/approve.")
 
 
 @router.get("/planner/latest")
 def legacy_latest_approval(settings: Settings = Depends(get_app_settings)):
-    files = sorted(settings.approvals_dir.glob("approved_*.json"), reverse=True)
+    files = sorted(settings.approvals_dir.glob("approved_*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
     if not files:
         return {"approved": False, "plan": None}
     return json.loads(files[0].read_text(encoding="utf-8"))

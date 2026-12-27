@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
+import re
+from decimal import Decimal
+
 from pathlib import Path
 from typing import Any
 
+from src.agents.analysis import run_analysis
 from src.core.model_loader import ModelRegistry
 from src.database.models import Repository
 
@@ -18,7 +21,6 @@ ALLOWED_TOOLS: frozenset[str] = frozenset(
         "modify_campaign_plan",
         "validate_campaign_constraints",
         "get_campaign_summary",
-        "approve_campaign",
     }
 )
 
@@ -45,7 +47,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "function": {
             "name": "predict_influencer_performance",
             "description": (
-                "Run live PyTorch GRU inference on a creator's last 10 chronological posts using the 8 saved model features."
+                "Provide only creator_name for saved results. With user-supplied history run live PyTorch GRU inference on a creator's last 10 chronological posts using the 8 saved model features."
             ),
             "parameters": {
                 "type": "object",
@@ -61,7 +63,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                         "description": "Creator's historical median likes baseline (optional for cold-start).",
                     },
                 },
-                "required": ["history"],
+                "required": ["creator_name"],
             },
         },
     },
@@ -96,7 +98,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "brief": {"type": "string"},
-                    "budget": {"type": "integer", "description": "Budget in INR (default 1000000)."},
+                    "budget": {"type": "integer", "description": "User-provided budget in INR. Omit to retain the active budget."},
                     "audience": {"type": "string"},
                     "objective": {"type": "string"},
                     "topic_filter": {"type": "string"},
@@ -117,7 +119,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "budget": {"type": "integer", "description": "Total campaign budget in INR."},
-                    "topic_filter": {"type": "string", "description": "Optional niche/topic filter (e.g. fitness, food)."},
+                    "topic_filter": {"type": "string", "description": "Only filter when explicitly requested and verified creator categories exist. Otherwise omit."},
                     "exclude_creators": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -178,23 +180,17 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "parameters": {"type": "object", "properties": {}},
         },
     },
-    {
-        "type": "function",
-        "function": {
-            "name": "approve_campaign",
-            "description": (
-                "Persist human approval for the active campaign plan. ONLY pass explicit_confirmation=true "
-                "when the user has explicitly asked to approve the finalized plan."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "explicit_confirmation": {"type": "boolean", "default": False},
-                },
-            },
-        },
-    },
 ]
+
+
+def _mentioned_amounts(message: str) -> set[Decimal]:
+    factors = {"k": 1000, "lakh": 100000, "lakhs": 100000, "lac": 100000,
+               "l": 100000, "crore": 10000000, "million": 1000000, "m": 1000000}
+    amounts = set()
+    for digits, suffix in re.findall(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lac|crore|million|[klm])?\b",
+                                     message.lower()):
+        amounts.add(Decimal(digits.replace(",", "")) * factors.get(suffix, 1))
+    return amounts
 
 
 class ToolExecutor:
@@ -211,6 +207,7 @@ class ToolExecutor:
         tool_name: str,
         raw_args: dict[str, Any] | str | None,
         campaign_id: str | None = None,
+        user_message: str | None = None,
     ) -> tuple[dict[str, Any], str | None]:
         if tool_name not in ALLOWED_TOOLS:
             return (
@@ -229,6 +226,20 @@ class ToolExecutor:
             args = {}
 
         try:
+            if not isinstance(args, dict):
+                raise ValueError("Tool arguments must be an object.")
+            if "budget" in args and (type(args["budget"]) is not int or not 0 < args["budget"] <= 100_000_000):
+                raise ValueError("Provide a positive integer budget up to 100 million INR.")
+            if user_message is not None and tool_name in {
+                "analyze_campaign", "generate_campaign_plan", "modify_campaign_plan"
+            }:
+                campaign = self.repo.get_campaign(campaign_id) if campaign_id else None
+                saved = campaign["budget"] if campaign else None
+                amount = args.get("budget", saved)
+                if amount is None or (amount != saved and amount not in _mentioned_amounts(user_message)):
+                    raise ValueError("Please specify the budget in INR, for example ₹5 lakh.")
+                if not campaign and tool_name == "generate_campaign_plan":
+                    args = {**args, "brief": user_message}
             handler = getattr(self, f"_tool_{tool_name}")
             result, updated_campaign_id = handler(args, campaign_id)
             return result, updated_campaign_id
@@ -253,12 +264,27 @@ class ToolExecutor:
         data = self.registry.trend_scout.get_forecast(limit=limit, query=str(query) if query else None)
         return {"ok": data.get("available", False), **data}, campaign_id
 
+    def _saved_creator(self, name: str, campaign_id: str | None) -> dict[str, Any]:
+        candidate = self.registry.planner.get_candidate(name)
+        if not candidate:
+            raise ValueError("Creator missing from the saved pool.")
+        campaign = self.repo.get_campaign(campaign_id) if campaign_id else None
+        analysis = (campaign or {}).get("analysis") or {}
+        source = "Historical research brief"
+        if analysis.get("brief_scored_count"):
+            candidate = next(row for row in analysis["creators"] if row["creator"] == candidate["creator"])
+            source = "Current brief" if candidate.get("brief_relevance") is not None else "No caption match"
+        return {"ok": True, "saved_creator": {k: v for k, v in candidate.items() if k != "captions"},
+                "source": source}
+
     def _tool_predict_influencer_performance(
         self, args: dict[str, Any], campaign_id: str | None
     ) -> tuple[dict[str, Any], str | None]:
         history = args.get("history") or []
         median = args.get("usual_median_likes")
         name = args.get("creator_name")
+        if name and not history:
+            return self._saved_creator(str(name), campaign_id), campaign_id
         if not self.registry.influencer_intel.available:
             return (
                 {
@@ -289,8 +315,10 @@ class ToolExecutor:
                 if not captions and cand.get("captions"):
                     raw_cap = cand["captions"]
                     captions = [s.strip() for s in str(raw_cap).split(" || ") if s.strip()]
-                if not post and cand.get("historical_median_likes") is not None:
-                    post["historical_median_likes"] = cand["historical_median_likes"]
+                if not post and not captions:
+                    return self._saved_creator(str(creator_name), campaign_id), campaign_id
+        if not post and not captions:
+            raise ValueError("Provide an existing creator, real post metrics or captions to audit.")
         result = self.registry.auditor.audit_creator(
             campaign_brief=brief,
             post=post,
@@ -301,7 +329,10 @@ class ToolExecutor:
 
     def _tool_analyze_campaign(self, args: dict[str, Any], campaign_id: str | None) -> tuple[dict[str, Any], str | None]:
         brief = str(args.get("brief") or "").strip()
-        budget = int(args.get("budget") or 1_000_000)
+        current = self.repo.get_campaign(campaign_id) if campaign_id else None
+        budget = args.get("budget", current["budget"] if current else None)
+        if not budget:
+            raise ValueError("Ask for a campaign budget before proceeding.")
         audience = str(args.get("audience") or "").strip()
         objective = str(args.get("objective") or "").strip()
         topic_filter = str(args.get("topic_filter") or "").strip() or None
@@ -315,49 +346,39 @@ class ToolExecutor:
             updates["target_audience"] = audience
         if objective:
             updates["objective"] = objective
+        if campaign["analysis"] and campaign["analysis"].get("brief_scored_count"):
+            if brief and brief != campaign["brief"]:
+                raise ValueError("Edit the brief in Campaign Brief and attach the creator captions again.")
+            return {"ok": True, "campaign_id": campaign_id, **campaign["analysis"]}, campaign_id
+        analysis = run_analysis(
+            brief or campaign["brief"], budget, audience or campaign["target_audience"],
+            objective or campaign["objective"], self.registry, topic_filter,
+        )
+        updates.update(analysis=analysis, status="analyzed", plan=None)
         self.repo.update_campaign(campaign_id, updates)
-
-        trends = self.registry.trend_scout.get_forecast(limit=10, query=topic_filter or brief)
-        candidates = self.registry.planner.list_candidates(limit=50, search=topic_filter)
-        analysis = {
-            "trends": trends,
-            "creator_count_total": len(self.registry.planner.candidates),
-            "creator_count_matched": len(candidates),
-            "sample_limitation": self.registry.planner.sample_limitation_note(),
-            "top_candidates": [
-                {
-                    "creator": c["creator"],
-                    "followers": c["followers"],
-                    "category": c["category"],
-                    "predicted_likes": c["predicted_likes"],
-                    "relevance_score": c["relevance_score"],
-                    "anomaly_rate": c["anomaly_rate"],
-                    "price_per_post": c["price_per_post"],
-                }
-                for c in candidates[:12]
-            ],
-            "auditor": {
-                "anomaly_available": self.registry.auditor.anomaly_available,
-                "relevance_available": self.registry.auditor.relevance_available,
-            },
-        }
-        self.repo.update_campaign(campaign_id, {"analysis": analysis, "status": "analyzed"})
         self.repo.log_activity(campaign_id, "campaign_analyzed", "Campaign analyzed via conversational agent")
         return {"ok": True, "campaign_id": campaign_id, **analysis}, campaign_id
 
     def _tool_generate_campaign_plan(
         self, args: dict[str, Any], campaign_id: str | None
     ) -> tuple[dict[str, Any], str | None]:
-        budget = int(args.get("budget") or 1_000_000)
+        current = self.repo.get_campaign(campaign_id) if campaign_id else None
+        budget = args.get("budget", current["budget"] if current else None)
+        if not budget:
+            raise ValueError("Ask for a campaign budget before proceeding.")
         topic_filter = str(args.get("topic_filter") or "").strip() or None
         exclude_creators = [str(x) for x in (args.get("exclude_creators") or [])]
 
-        campaign = self._ensure_campaign(campaign_id, budget=budget)
+        campaign = self._ensure_campaign(campaign_id, default_brief=args.get("brief", ""), budget=budget)
+        if not campaign["analysis"]:
+            analysis = run_analysis(campaign["brief"], budget, campaign["target_audience"],
+                                    campaign["objective"], self.registry, topic_filter)
+            campaign = self.repo.update_campaign(campaign["id"], {"analysis": analysis, "status": "analyzed"})
         campaign_id = campaign["id"]
-        plan = self.registry.planner.optimize(
+        plan = self.registry.planner.plan_campaign(
+            campaign,
             budget=budget,
             exclude_creators=exclude_creators,
-            topic_filter=topic_filter,
         )
         self.repo.update_campaign(campaign_id, {"budget": budget, "plan": plan, "status": "planned"})
         self.repo.log_activity(
@@ -380,12 +401,10 @@ class ToolExecutor:
         budget = int(args.get("budget") or campaign["budget"])
         action = str(args.get("action") or "")
         creator_name = str(args["creator_name"]) if args.get("creator_name") else None
-        post_count = int(args["post_count"]) if args.get("post_count") is not None else None
+        post_count = args.get("post_count")
 
-        current_items = campaign["plan"].get("plan") or []
-        plan = self.registry.planner.modify_plan(
-            budget=budget,
-            current_plan_items=current_items,
+        plan = self.registry.planner.plan_campaign(
+            campaign, budget=budget,
             action=action,
             creator_name=creator_name,
             post_count=post_count,
@@ -432,55 +451,4 @@ class ToolExecutor:
                 "approved_at": campaign["approved_at"],
                 "plan": campaign["plan"],
             },
-        }, campaign_id
-
-    def _tool_approve_campaign(
-        self, args: dict[str, Any], campaign_id: str | None
-    ) -> tuple[dict[str, Any], str | None]:
-        if not campaign_id:
-            return {"ok": False, "error": "No active campaign found."}, None
-        campaign = self.repo.get_campaign(campaign_id)
-        if not campaign or not campaign.get("plan"):
-            return {"ok": False, "error": "No campaign plan exists yet to approve."}, campaign_id
-        plan = campaign["plan"]
-        if not plan.get("valid"):
-            return {
-                "ok": False,
-                "approved": False,
-                "error": "Cannot approve a plan that violates campaign constraints.",
-                "errors": plan.get("errors", []),
-            }, campaign_id
-        if not bool(args.get("explicit_confirmation", False)):
-            return {
-                "ok": True,
-                "approved": False,
-                "needs_explicit_confirmation": True,
-                "message": (
-                    "Plan is valid and ready for approval. Please ask the user to explicitly confirm "
-                    "or click the Approve button in the Final Approval tab."
-                ),
-            }, campaign_id
-
-        now = datetime.now(timezone.utc)
-        stamp = now.strftime("%Y%m%dT%H%M%SZ")
-        path = self.approvals_dir / f"approved_{campaign_id}_{stamp}.json"
-        record = {
-            "approved_at_utc": now.isoformat(),
-            "campaign_id": campaign_id,
-            "campaign_brief": campaign["brief"],
-            "plan": plan,
-            "approval": "Human-approved via explicit confirmation; no external campaign action executed.",
-        }
-        path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
-        self.repo.update_campaign(
-            campaign_id,
-            {"status": "approved", "approval": record, "approved_at": now.isoformat()},
-        )
-        self.repo.log_activity(campaign_id, "campaign_approved", f"Campaign approved and saved to {path.name}")
-        return {
-            "ok": True,
-            "approved": True,
-            "saved_to": str(path.name),
-            "approved_at": now.isoformat(),
-            "message": "Campaign approved after explicit confirmation. No external actions were performed.",
         }, campaign_id

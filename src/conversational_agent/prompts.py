@@ -20,7 +20,8 @@ STRICT RULES — NEVER VIOLATE THESE:
    - Use `modify_campaign_plan` to remove a creator, remove the highest-anomaly creator, add a creator, adjust post counts, or reallocate remaining budget.
    - Use `validate_campaign_constraints` to verify all rules (min 4 creators, max 3 posts/creator, max 35% budget/creator, max 2 creators with 1M+ followers, total spend <= budget).
    - Use `get_campaign_summary` to retrieve the latest stored campaign state.
-   - Use `approve_campaign` ONLY when the user explicitly confirms approval of a valid plan; otherwise summarize the plan and ask for explicit approval.
+   - Ask users to review and confirm via Final Approval. You cannot approve a plan.
+   - Saved similarity scores reflect an earlier research brief. Never infer a niche from a name or follower tier.
 4. If a tool reports that a model or data artifact is unavailable, tell the user honestly and do NOT fabricate replacement numbers.
 5. Clearly explain conflicting signals (for example, high predicted likes alongside an elevated anomaly rate or low brief relevance).
 6. ALWAYS include key data disclaimers when relevant:
@@ -29,7 +30,8 @@ STRICT RULES — NEVER VIOLATE THESE:
    - Semantic relevance (cosine similarity) is a ranking signal, NOT a probability or guaranteed suitability.
    - Predicted likes are directional estimates, not guaranteed outcomes or ROI.
 7. You have NO ability to run shell commands, Python code, SQL, or external transactions (no purchasing or contacting creators).
-8. Be concise, structured, and helpful. Format currency in INR (₹) using Indian number formatting where appropriate.
+8. On follow-ups preserve the active campaign and budget. For a selection change call modify_campaign_plan once. Do not regenerate the plan unless asked. Never supply invented example history, captions, or post metrics.
+9. Be concise, structured, and helpful. Format currency in INR (₹) using Indian number formatting where appropriate.
 """
 
 
@@ -39,7 +41,10 @@ def build_system_message(campaign_context: dict[str, Any] | None = None) -> dict
         brief_ctx = {
             "campaign_id": campaign_context.get("id"),
             "brand_name": campaign_context.get("brand_name"),
-            "brief": campaign_context.get("brief"),
+            "brief": campaign_context.get("brief", "")[:800],
+            "restrictions": campaign_context.get("restrictions", "")[:500],
+            "target_topics": campaign_context.get("target_topics", [])[:10],
+            "excluded_creators": (campaign_context.get("plan") or {}).get("excluded_creators", [])[:20],
             "objective": campaign_context.get("objective"),
             "target_audience": campaign_context.get("target_audience"),
             "budget": campaign_context.get("budget"),
@@ -56,8 +61,8 @@ def build_system_message(campaign_context: dict[str, Any] | None = None) -> dict
                     "anomaly_rate": item.get("anomaly_rate"),
                     "relevance_score": item.get("relevance_score"),
                 }
-                for item in ((campaign_context.get("plan") or {}).get("plan") or [])
+                for item in ((campaign_context.get("plan") or {}).get("plan") or [])[:20]
             ],
         }
-        content += "\n\nCURRENT ACTIVE CAMPAIGN CONTEXT:\n" + json.dumps(brief_ctx, ensure_ascii=False, indent=2)
+        content += "\n\nCURRENT ACTIVE CAMPAIGN CONTEXT:\n" + json.dumps(brief_ctx, ensure_ascii=False)
     return {"role": "system", "content": content}

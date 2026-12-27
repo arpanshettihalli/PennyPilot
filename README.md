@@ -1,6 +1,6 @@
 # PennyPilot — AI-Powered Influencer Campaign Intelligence Platform
 
-PennyPilot is a competition-ready, human-in-the-loop web application integrating three specialized ML agents, an OR-Tools CP-SAT budget optimizer, and a multi-turn conversational AI strategist powered by Ollama (`qwen3.5:2b`) with controlled backend tool calling.
+PennyPilot is a human-in-the-loop web application integrating three specialized ML agents, an OR-Tools CP-SAT budget optimizer, and a multi-turn conversational AI strategist powered by Ollama (`qwen3.5:2b`) with controlled backend tool calling.
 
 ---
 
@@ -21,7 +21,7 @@ Browser
 
 - Evaluators and end users only need a web browser.
 - **Ollama is never exposed publicly.** It communicates exclusively with the FastAPI backend over a private network (`pennypilot_internal` in Docker Compose).
-- All numerical predictions, constraint validations, and plan updates are executed by Python backend tools — never fabricated by the LLM.
+- Backend tools calculate predictions, constraints and plan totals. Review the stored results before approval.
 
 ---
 
@@ -53,11 +53,10 @@ cp .env.example .env
 
 ```bash
 # Create/sync virtual environment using uv (do not use pip or conda)
-uv venv
-uv sync --extra dev
+uv sync --locked --extra dev
 
 # Run the FastAPI backend
-uv run uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload
+uv run --locked --extra dev uvicorn src.api.main:app --host 127.0.0.1 --port 8000
 ```
 
 Interactive OpenAPI docs: `http://localhost:8000/docs`
@@ -81,19 +80,15 @@ OLLAMA_MODEL=qwen3.5:2b
 
 ```bash
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
-Open `http://localhost:5173`.
+Open `http://127.0.0.1:5173`.
 
-### 5. Run Smoke Tests
+### 5. Verify the workflow
 
-```bash
-uv run python -m unittest discover -s tests -v
-```
-
-*(If `pytest` is installed via `uv sync --extra dev`, `uv run pytest` also works.)*
+Run `uv run --locked --extra dev pytest -q` from the repository root. Set `TEST_OLLAMA=1` to include a two-turn test against the running private model. The integration tests use temporary campaigns and approval snapshots. See [the workflow guide](README_APPLICATION.md) for caption scoring and Windows startup.
 
 ### 6. Production Build Check (Frontend)
 
@@ -103,7 +98,9 @@ npm --prefix frontend run build
 
 ---
 
-## Production Deployment (Docker Compose)
+## Central deployment (Docker Compose)
+
+This is a shared workspace. Restrict access to trusted evaluators. Configure TLS and authentication before exposing it, and use isolated workspaces for unrelated users.
 
 The included [docker-compose.yml](docker-compose.yml) runs:
 1. `ollama` — private inference service (no host port exposed, persistent `ollama_data` volume)
@@ -141,7 +138,7 @@ docker compose logs -f ollama-init
 | `POST` | `/api/agents/trends` | Query historical Trend Scout forecasts |
 | `POST` | `/api/agents/influencer-intel` | Run live 10-post PyTorch GRU inference |
 | `POST` | `/api/agents/audit` | Run Isolation Forest anomaly + MiniLM relevance audit |
-| `POST` | `/api/campaigns/{id}/plan` | Generate OR-Tools CP-SAT optimal plan or validate manual selection |
+| `POST` | `/api/campaigns/{id}/plan` | Generate a CP-SAT plan or validate manual selection |
 | `PUT` | `/api/campaigns/{id}/plan` | Modify plan (`remove_highest_anomaly`, `remove_creator`, `add_creator`, `set_post_count`, `reallocate_remaining`) |
 | `POST` | `/api/campaigns/{id}/approve` | Persist explicit human approval (`explicit_confirmation: true`) |
 | `POST` | `/api/chat` | Multi-turn Ollama conversational agent with allowlisted tool calling |
@@ -171,11 +168,10 @@ Loaded from [config/rate_card.json](config/rate_card.json) and enforced inside t
 
 ## Important Limitations & Disclosures
 
-1. **Missing Local Artifacts:** In the packaged workspace bundle, the Google Drive-backed `models/` directory and `docs/reference_results/candidate_pool.csv` are not included and must be mounted/copied before live inference.
+1. The checked-in pool contains saved predictions and audit summaries. For new relevance scores, supply the original captions as described in [the workflow guide](README_APPLICATION.md).
 2. **Trend Scout Historical Cutoff:** The underlying dataset ends in **May 2019**; forecasting was conservatively cut off around **March 25, 2019** due to collection-quality deterioration. Forecasts cover **April 2019** and are **not** live 2026 trends.
 3. **Anomaly ≠ Fraud:** The dataset has no verified fraud labels. Isolation Forest flags indicate unusual engagement patterns requiring human review — never confirmed fraud.
 4. **Similarity ≠ Probability:** Sentence Transformer cosine similarity is a textual ranking signal, not a probability or guaranteed brand suitability score.
 5. **No Calibrated Confidence Intervals:** Influencer Intel exposes point estimates (`predicted_relative_performance` and inverted `estimated_likes` when a valid median baseline exists) without calibrated uncertainty bounds.
-6. **Candidate Sample Size:** When using the saved 500-creator pool (with 439 GRU predictions), creators lacking predictions are excluded from automatic optimization and clearly reported.
+6. The research sample included 500 creators. This export contains the 439 with saved predictions.
 7. **Human-in-the-Loop Only:** Approving a plan only saves a JSON snapshot and database state. PennyPilot never contacts creators, spends money, or executes external transactions.
-8. **Offline Network Note for `uv.lock`:** Regenerate `uv.lock` by running `uv lock` on a machine with internet access so Docker builds can use `uv sync --frozen --no-dev`.

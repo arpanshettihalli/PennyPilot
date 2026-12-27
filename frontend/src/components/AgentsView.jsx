@@ -19,36 +19,19 @@ export function AgentsView({ health, campaign, analysis }) {
 
   // Influencer Intel live inference tester
   const [gruCreator, setGruCreator] = useState('');
-  const [gruMedian, setGruMedian] = useState('510');
-  const [gruHistoryText, setGruHistoryText] = useState(
-    JSON.stringify(
-      [
-        { likes: 6.2, comments: 3.1, creator_followers: 9.9, sponsored: 0, caption_length: 310, hashtag_count: 8, post_hour: 18, post_day: 2 },
-        { likes: 6.4, comments: 3.0, creator_followers: 9.9, sponsored: 0, caption_length: 280, hashtag_count: 10, post_hour: 19, post_day: 3 },
-        { likes: 6.1, comments: 2.8, creator_followers: 9.9, sponsored: 0, caption_length: 240, hashtag_count: 6, post_hour: 12, post_day: 4 },
-        { likes: 6.3, comments: 3.2, creator_followers: 9.9, sponsored: 1, caption_length: 420, hashtag_count: 12, post_hour: 17, post_day: 5 },
-        { likes: 6.5, comments: 3.4, creator_followers: 9.9, sponsored: 0, caption_length: 360, hashtag_count: 9, post_hour: 11, post_day: 6 },
-        { likes: 6.0, comments: 2.9, creator_followers: 9.9, sponsored: 0, caption_length: 295, hashtag_count: 7, post_hour: 20, post_day: 0 },
-        { likes: 6.2, comments: 3.0, creator_followers: 9.9, sponsored: 0, caption_length: 330, hashtag_count: 8, post_hour: 18, post_day: 1 },
-        { likes: 6.3, comments: 3.1, creator_followers: 9.9, sponsored: 0, caption_length: 300, hashtag_count: 9, post_hour: 19, post_day: 2 },
-        { likes: 6.4, comments: 3.3, creator_followers: 9.9, sponsored: 0, caption_length: 350, hashtag_count: 11, post_hour: 16, post_day: 3 },
-        { likes: 6.3, comments: 3.1, creator_followers: 9.9, sponsored: 0, caption_length: 315, hashtag_count: 10, post_hour: 18, post_day: 4 },
-      ],
-      null,
-      2
-    )
-  );
+  const [gruMedian, setGruMedian] = useState('');
+  const [gruHistoryText, setGruHistoryText] = useState('');
   const [gruResult, setGruResult] = useState(null);
 
   // Campaign Auditor tester
   const [auditBrief, setAuditBrief] = useState(campaign?.brief || '');
-  const [auditLikes, setAuditLikes] = useState('4500');
-  const [auditComments, setAuditComments] = useState('120');
-  const [auditMedianLikes, setAuditMedianLikes] = useState('1200');
-  const [auditMedianComments, setAuditMedianComments] = useState('35');
-  const [auditCaptions, setAuditCaptions] = useState(
-    'Healthy protein smoothie recipe for college mornings!\nQuick 5-minute budget meal prep for students.'
-  );
+  const [auditLikes, setAuditLikes] = useState('');
+  const [auditComments, setAuditComments] = useState('');
+  const [auditMedianLikes, setAuditMedianLikes] = useState('');
+  const [auditMedianComments, setAuditMedianComments] = useState('');
+  const [auditCaptions, setAuditCaptions] = useState('');
+  const hasMetrics = [auditLikes, auditComments, auditMedianLikes, auditMedianComments]
+    .every(value => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0);
   const [auditResult, setAuditResult] = useState(null);
 
   const activeTrends = trendData || analysis?.trends;
@@ -76,6 +59,9 @@ export function AgentsView({ health, campaign, analysis }) {
     setGruResult(null);
     try {
       const history = JSON.parse(gruHistoryText);
+      if (!Array.isArray(history) || history.length < 10) {
+        throw new Error('Enter a JSON array with at least 10 chronological post records.');
+      }
       const res = await apiRequest('/api/agents/influencer-intel', {
         method: 'POST',
         body: JSON.stringify({
@@ -122,7 +108,7 @@ export function AgentsView({ health, campaign, analysis }) {
   };
 
   return (
-    <div className="view-stack">
+    <div className="page-stack">
       <div className="subtab-bar">
         <button className={subTab === 'trends' ? 'active' : ''} onClick={() => setSubTab('trends')}>
           <TrendingUp size={15} /> Trend Scout
@@ -136,16 +122,17 @@ export function AgentsView({ health, campaign, analysis }) {
       </div>
 
       {err && (
-        <div className="alert error">
+        <div className="callout callout-danger error">
           <CircleAlert size={16} />
           <span>{err}</span>
           <button onClick={() => setErr('')}>Dismiss</button>
         </div>
       )}
 
+      {analysis && <p className="field-hint">{analysis.sample_limitation}</p>}
       {subTab === 'trends' && (
-        <section className="panel">
-          <div className="panel-heading">
+        <section className="card">
+          <div className="card-head">
             <div>
               <div className="eyebrow">TREND SCOUT</div>
               <h2>Historical topic forecasts</h2>
@@ -153,35 +140,36 @@ export function AgentsView({ health, campaign, analysis }) {
             <StatusBadge status={health?.agents?.trend_scout?.status} />
           </div>
 
-          <div className="notice strong-warn">
+          <div className="callout callout-info callout-warn">
             <CircleAlert size={16} />
             <div>
-              <strong>Historical data limitation (NOT live 2026 trends):</strong> The dataset ends in
+              <strong>Historical forecast.</strong> The dataset ends in
               May 2019 and forecasting was conservatively cut off around March 25, 2019 due to
               collection-quality deterioration. All forecasts describe <strong>April 2019</strong>.
             </div>
           </div>
 
-          <div className="toolbar-row mt-14">
+          <div className="toolbar mt-16">
             <input
               placeholder="Filter topics by keyword (e.g. fitness, food, travel)..."
               value={trendQuery}
               onChange={(e) => setTrendQuery(e.target.value)}
             />
-            <button className="primary-button compact" onClick={runTrends} disabled={busy !== ''}>
+            <button className="btn btn-primary btn-sm" onClick={runTrends} disabled={busy !== ''}>
               {busy === 'trends' ? <LoaderCircle className="spin" size={15} /> : <ChartNoAxesCombined size={15} />}
               Load Forecast
             </button>
           </div>
 
           {!activeTrends?.available ? (
-            <div className="empty-state">
+            <div className="empty-box">
               <ChartNoAxesCombined size={26} />
-              <strong>{activeTrends ? 'Forecast artifact unavailable' : 'Click Load Forecast or Run Campaign Agents'}</strong>
+              <strong>{activeTrends ? 'Forecast artifact unavailable' : 'Choose Load Forecast or Save and view insights'}</strong>
               <span>{activeTrends?.detail || 'Loads the saved 4-week historical forecast from models/trend_scout/forecast/.'}</span>
             </div>
           ) : (
             <>
+              {!activeTrends.topics.length && <p>No matching historical topics. Clear the filter to see all topics.</p>}
               <div className="meta-strip">
                 <span><strong>Data period:</strong> {activeTrends.data_period}</span>
                 <span><strong>Forecast period:</strong> {activeTrends.forecast_period}</span>
@@ -219,50 +207,51 @@ export function AgentsView({ health, campaign, analysis }) {
       )}
 
       {subTab === 'gru' && (
-        <div className="two-col">
-          <section className="panel">
-            <div className="panel-heading">
+        <div className="grid-2">
+          <section className="card">
+            <div className="card-head">
               <div>
                 <div className="eyebrow">PYTORCH GRU INFERENCE</div>
                 <h2>Influencer Intel live tester</h2>
               </div>
               <StatusBadge status={health?.agents?.influencer_intel?.status} />
             </div>
-            <p className="helper">
-              2-layer GRU (hidden=64, dropout=0.2, seq_len=10, 8 features, ~39,233 params). Predicts{' '}
+            <p className="field-hint">
+              This model uses ten posts to predict{' '}
               <code>log((likes+1)/(median+1))</code> and inverts to estimated likes when a valid median baseline is provided.
-              No calibrated confidence intervals are claimed.
+              Running this check leaves your saved plan unchanged.
             </p>
             {!health?.agents?.influencer_intel?.available && (
-              <div className="notice">
+              <div className="callout callout-info">
                 <CircleAlert size={15} />
                 <span>{health?.agents?.influencer_intel?.detail || 'GRU artifact not loaded.'}</span>
               </div>
             )}
-            <div className="form-row mt-14">
+            <div className="form-row grid-2 mt-16">
               <label>
                 Creator handle (optional)
                 <input value={gruCreator} onChange={(e) => setGruCreator(e.target.value)} placeholder="@creator" />
               </label>
               <label>
-                Historical median likes (blank = cold start)
-                <input type="number" value={gruMedian} onChange={(e) => setGruMedian(e.target.value)} />
+                Historical median likes (optional)
+                <input type="number" min="0" value={gruMedian} onChange={(e) => setGruMedian(e.target.value)} />
               </label>
             </div>
-            <label className="mt-14">
-              Last 10 chronological posts (JSON array)
+            <label className="mt-16">
+              Paste your last 10 posts as a JSON array, oldest first. Use the original training scale before standardization.
+              <small>Required fields per post — {health?.agents?.influencer_intel?.feature_order?.join(', ') || 'see model metadata'}</small>
               <textarea value={gruHistoryText} onChange={(e) => setGruHistoryText(e.target.value)} rows={7} className="mono" />
             </label>
             <button
-              className="primary-button mt-14"
-              disabled={busy !== '' || !health?.agents?.influencer_intel?.available}
+              className="btn btn-primary mt-16"
+              disabled={!!busy || !gruHistoryText.trim() || Number(gruMedian) < 0 || !health?.agents?.influencer_intel?.available}
               onClick={runGru}
             >
               {busy === 'gru' ? <LoaderCircle className="spin" size={15} /> : <Activity size={15} />}
               Run GRU Inference
             </button>
             {gruResult && (
-              <div className="result-box mt-14">
+              <div className="result-box mt-16">
                 <div><strong>Scenario:</strong> {gruResult.scenario}</div>
                 <div><strong>Relative performance:</strong> {gruResult.predicted_relative_performance ?? '—'}</div>
                 <div><strong>Estimated likes:</strong> {fmtNum(gruResult.estimated_likes, 1)}</div>
@@ -273,15 +262,15 @@ export function AgentsView({ health, campaign, analysis }) {
             )}
           </section>
 
-          <section className="panel">
-            <div className="panel-heading">
+          <section className="card">
+            <div className="card-head">
               <div>
                 <div className="eyebrow">CANDIDATE PREDICTIONS</div>
                 <h2>Saved pool performance</h2>
               </div>
             </div>
             {!creators.length ? (
-              <p className="muted">Run Campaign Agents to inspect candidate-pool GRU predictions.</p>
+              <p className="text-muted">Choose Save and view insights to inspect candidate-pool GRU predictions.</p>
             ) : (
               <div className="table-wrap">
                 <table>
@@ -316,19 +305,19 @@ export function AgentsView({ health, campaign, analysis }) {
       )}
 
       {subTab === 'auditor' && (
-        <section className="panel">
-          <div className="panel-heading">
+        <section className="card">
+          <div className="card-head">
             <div>
               <div className="eyebrow">CAMPAIGN AUDITOR</div>
               <h2>Anomaly screening & semantic relevance</h2>
             </div>
-            <div className="inline-actions">
+            <div className="toolbar-inline">
               <StatusBadge status={health?.agents?.campaign_auditor_anomaly?.status} label="Anomaly" />
               <StatusBadge status={health?.agents?.campaign_auditor_relevance?.status} label="Relevance" />
             </div>
           </div>
 
-          <div className="notice">
+          <div className="callout callout-info">
             <CircleAlert size={15} />
             <span>
               Anomaly flags indicate unusual engagement patterns — they are <strong>never confirmed fraud</strong>.
@@ -336,27 +325,28 @@ export function AgentsView({ health, campaign, analysis }) {
             </span>
           </div>
 
-          <div className="form-row mt-14">
-            <label>Likes <input type="number" value={auditLikes} onChange={(e) => setAuditLikes(e.target.value)} /></label>
-            <label>Comments <input type="number" value={auditComments} onChange={(e) => setAuditComments(e.target.value)} /></label>
-            <label>Historical median likes <input type="number" value={auditMedianLikes} onChange={(e) => setAuditMedianLikes(e.target.value)} /></label>
-            <label>Historical median comments <input type="number" value={auditMedianComments} onChange={(e) => setAuditMedianComments(e.target.value)} /></label>
+          <div className="form-row grid-2 mt-16">
+            <label>Likes <input type="number" min="0" value={auditLikes} onChange={(e) => setAuditLikes(e.target.value)} /></label>
+            <label>Comments <input type="number" min="0" value={auditComments} onChange={(e) => setAuditComments(e.target.value)} /></label>
+            <label>Historical median likes <input type="number" min="0" value={auditMedianLikes} onChange={(e) => setAuditMedianLikes(e.target.value)} /></label>
+            <label>Historical median comments <input type="number" min="0" value={auditMedianComments} onChange={(e) => setAuditMedianComments(e.target.value)} /></label>
           </div>
-          <label className="mt-14">
+          <label className="mt-16">
             Campaign brief
             <textarea rows={2} value={auditBrief} onChange={(e) => setAuditBrief(e.target.value)} />
           </label>
-          <label className="mt-14">
-            Creator captions (one per line)
+          <label className="mt-16">
+            Creator captions (optional, one per line for similarity)
             <textarea rows={3} value={auditCaptions} onChange={(e) => setAuditCaptions(e.target.value)} />
           </label>
-          <button className="primary-button mt-14" onClick={runAudit} disabled={busy !== ''}>
+          <p className="field-hint">Enter all four engagement metrics from your own records. Use zero only for an observed zero.</p>
+          <button className="btn btn-primary mt-16" onClick={runAudit} disabled={!!busy || !hasMetrics}>
             {busy === 'audit' ? <LoaderCircle className="spin" size={15} /> : <ShieldCheck size={15} />}
             Run Creator Audit
           </button>
 
           {auditResult && (
-            <div className="two-col mt-14">
+            <div className="grid-2 mt-16">
               <div className="result-box">
                 <h3>Engagement Anomaly (Isolation Forest)</h3>
                 <StatusBadge
@@ -397,7 +387,7 @@ export function AgentsView({ health, campaign, analysis }) {
           )}
 
           {creators.length > 0 && (
-            <div className="table-wrap mt-14">
+            <div className="table-wrap mt-16">
               <table>
                 <thead>
                   <tr>

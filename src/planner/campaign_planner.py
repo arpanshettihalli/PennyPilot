@@ -113,7 +113,7 @@ class CampaignPlanner:
                 f"for {with_gru} ({total - with_gru} creators lack predictions and are excluded from "
                 "automatic optimization)."
             )
-        return f"Candidate pool contains {total} creators; all {with_gru} have saved performance predictions."
+        return f"All {with_gru} creators have saved predictions. Similarity reflects the original research brief unless new captions are scored."
 
     def health_status(self) -> dict[str, Any]:
         try:
@@ -159,9 +159,11 @@ class CampaignPlanner:
         raw_name = _first(
             row,
             ["username", "creator", "handle", "creator_username", "influencer"],
-            f"creator_{index + 1}",
+            "",
         )
         creator = str(raw_name).strip()
+        if not creator:
+            raise ValueError(f"Missing username on row {index + 2}")
         followers = max(
             0.0,
             cls._numeric(
@@ -299,7 +301,7 @@ class CampaignPlanner:
         )[: max(1, min(limit, 500))]
 
     def get_candidate(self, creator_name: str) -> dict[str, Any] | None:
-        target = creator_name.strip().lower()
+        target = creator_name.strip().lstrip("@").lower()
         return next((c for c in self.candidates if c["creator"].lower() == target), None)
 
     def validate_plan(self, items: list[dict[str, Any]], budget: int) -> dict[str, Any]:
@@ -403,27 +405,12 @@ class CampaignPlanner:
         if not name:
             raise ValueError(f"Selected creator at position {index + 1} needs a name")
         known = self.get_candidate(name)
-        if known is not None:
-            candidate = dict(known)
-        else:
-            if "followers" not in item:
-                raise ValueError(f"Follower count is required for manually added creator '{name}'")
-            followers = max(0.0, self._numeric(item["followers"], f"{name} followers"))
-            candidate = {
-                "creator": name,
-                "followers": int(followers),
-                "category": str(item.get("category") or "Unspecified"),
-                "historical_median_likes": None,
-                "predicted_likes": None,
-                "predicted_relative_performance": None,
-                "has_gru_prediction": False,
-                "relevance_score": None,
-                "anomaly_rate": None,
-                "anomaly_score": None,
-                "score_per_post": None,
-                "captions": "",
-            }
-        count = int(item.get("post_count", 1))
+        if known is None:
+            raise ValueError(f"Creator '{name}' is not in the saved pool.")
+        candidate = dict(known)
+        count = item.get("post_count", 1)
+        if type(count) is not int or not 1 <= count <= self.constraints_config["maximum_posts_per_creator"]:
+            raise ValueError("Post count must be an integer between 1 and 3.")
         candidate["post_count"] = count
         candidate["price_per_post"] = rate_for_followers(candidate["followers"], self.rate_card)
         candidate["selection_reason"] = (
@@ -433,6 +420,68 @@ class CampaignPlanner:
         )
         return candidate
 
+    def plan_campaign(
+        self, campaign: dict[str, Any], *, budget: int,
+        selected_creators: list[dict[str, Any]] | None = None,
+        fill_remaining: bool = False,
+        exclude_creators: list[str] | None = None, topic_filter: str | None = None,
+        action: str | None = None, creator_name: str | None = None, post_count: int | None = None,
+    ) -> dict[str, Any]:
+        """Share campaign evidence and explicit exclusions across UI and chat edits."""
+        if fill_remaining and not selected_creators:
+            raise ValueError("Select at least one creator to keep.")
+        if action:
+            action = action.strip().lower()
+            if selected_creators is not None:
+                raise ValueError("Provide one edit action or a complete selection, not both.")
+        previous = campaign.get("plan") or {}
+        items = previous.get("plan", [])
+        excluded = set(previous.get("excluded_creators", []))
+        for name in exclude_creators or []:
+            candidate = self.get_candidate(name)
+            if not candidate:
+                raise ValueError(f"Unknown creator '{name}'.")
+            excluded.add(candidate["creator"])
+        if creator_name:
+            creator_name = creator_name.strip().lstrip("@")
+        analysis = campaign.get("analysis") or {}
+        scores = {c["creator"]: c["brief_relevance"] for c in analysis.get("creators", [])
+                  if c.get("brief_relevance") is not None}
+        if action and action != "reallocate_remaining":
+            if post_count is not None and (type(post_count) is not int or not 1 <= post_count <= 3):
+                raise ValueError("Post count must be between 1 and 3.")
+            result = self.modify_plan(budget, items, action, creator_name, post_count)
+        else:
+            if action and creator_name:
+                excluded.add(creator_name)
+            fixed = {}
+            if fill_remaining:
+                for index, item in enumerate(selected_creators):
+                    row = self._manual_candidate(item, index)
+                    name = row["creator"]
+                    if name in fixed:
+                        raise ValueError(f"Select {name} only once.")
+                    fixed[name] = row["post_count"]
+                # Unchecking a creator in the current allocation means remove them.
+                excluded.update(row["creator"] for row in items if row["creator"] not in fixed)
+                excluded.difference_update(fixed)
+            result = self.optimize(
+                budget, None if fixed else selected_creators, sorted(excluded), scores, topic_filter,
+                fixed_posts=fixed,
+            )
+        chosen = {row["creator"] for row in result["plan"]}
+        if selected_creators is not None or action in {"remove_creator", "remove_highest_anomaly"}:
+            excluded.update(row["creator"] for row in items if row["creator"] not in chosen)
+        result["excluded_creators"] = sorted(excluded - chosen)
+        result["brief_scored_count"] = len(scores)
+        if scores:
+            for row in result["plan"]:
+                row["relevance_score"] = scores.get(row["creator"])
+            result["sample_limitation"] = analysis["sample_limitation"]
+        topics = (analysis.get("trends") or {}).get("topics", [])
+        result["historical_topics"] = [t["topic"] for t in topics if t.get("query_match_score")][:3]
+        return result
+
     def optimize(
         self,
         budget: int,
@@ -440,11 +489,13 @@ class CampaignPlanner:
         exclude_creators: list[str] | None = None,
         relevance_overrides: dict[str, float] | None = None,
         topic_filter: str | None = None,
+        *, fixed_posts: dict[str, int] | None = None,
     ) -> dict[str, Any]:
+        fixed_posts = fixed_posts or {}
         budget = int(budget)
         if budget <= 0:
             raise ValueError("Budget must be positive")
-        if selected_creators:
+        if selected_creators is not None:
             chosen = [
                 self._manual_candidate(item, index)
                 for index, item in enumerate(selected_creators)
@@ -470,10 +521,15 @@ class CampaignPlanner:
             ]
             if len(filtered) >= min_creators:
                 pool = filtered
+            else:
+                raise ValueError("Too few verified topic matches. Use caption analysis or remove the topic filter.")
 
         for candidate in pool:
             row = dict(candidate)
-            if relevance_overrides and row["creator"] in relevance_overrides:
+            if relevance_overrides and row["creator"] not in relevance_overrides:
+                rejected.append({"creator": row["creator"], "reason": "No captions scored for this brief."})
+                continue
+            if relevance_overrides:
                 rel_val = float(relevance_overrides[row["creator"]])
                 row["relevance_score"] = round(rel_val, 4)
                 if row["predicted_likes"] is not None:
@@ -484,7 +540,7 @@ class CampaignPlanner:
             if row["creator"].lower() in excluded_set:
                 rejected.append({"creator": row["creator"], "reason": "Excluded by user request."})
                 continue
-            if row["score_per_post"] is None:
+            if row["predicted_likes"] is None or row["score_per_post"] is None:
                 rejected.append({"creator": row["creator"], "reason": "Missing saved GRU performance prediction."})
                 continue
             if row["price_per_post"] > per_creator_cap:
@@ -497,6 +553,12 @@ class CampaignPlanner:
                 continue
             eligible.append(row)
 
+        unavailable = fixed_posts.keys() - {row["creator"] for row in eligible}
+        if unavailable:
+            raise ValueError(
+                "Cannot keep " + ", ".join(sorted(unavailable)) +
+                ". Check per-creator cost, caption coverage, filters and available predictions."
+            )
         if len(eligible) < min_creators:
             detail = self.load_error or (
                 f"Only {len(eligible)} eligible creator(s) remain with saved predictions and feasible cost "
@@ -507,6 +569,8 @@ class CampaignPlanner:
         try:
             from ortools.sat.python import cp_model
         except ImportError:
+            if fixed_posts:
+                raise ValueError("Automatic completion is unavailable. You can review your selection manually.")
             chosen = self._greedy(eligible, budget, self.constraints_config)
             validation = self.validate_manual_plan(chosen, budget, self.constraints_config)
             return self._result(
@@ -524,6 +588,8 @@ class CampaignPlanner:
         for index, candidate in enumerate(eligible):
             selected[index] = model.NewBoolVar(f"selected_{index}")
             posts[index] = model.NewIntVar(0, max_posts, f"posts_{index}")
+            if candidate["creator"] in fixed_posts:
+                model.Add(posts[index] == fixed_posts[candidate["creator"]])
             model.Add(posts[index] >= selected[index])
             model.Add(posts[index] <= max_posts * selected[index])
             model.Add(posts[index] * candidate["price_per_post"] <= per_creator_cap)
@@ -549,6 +615,8 @@ class CampaignPlanner:
         status = solver.Solve(model)
 
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            if fixed_posts:
+                raise ValueError("Could not complete this selection within the budget and limits. Reduce posts or change creators.")
             status_name = "INFEASIBLE" if status == cp_model.INFEASIBLE else solver.StatusName(status)
             return self._result(
                 [],
@@ -565,7 +633,10 @@ class CampaignPlanner:
             count = solver.Value(posts[index])
             if count > 0:
                 row = dict(candidate, post_count=count)
-                row["selection_reason"] = self._selection_reason(candidate)
+                row["selection_reason"] = (
+                    "Kept at your requested post count." if candidate["creator"] in fixed_posts
+                    else self._selection_reason(candidate)
+                )
                 chosen.append(row)
                 chosen_names.add(candidate["creator"])
 
@@ -626,7 +697,7 @@ class CampaignPlanner:
         if action_norm == "remove_creator":
             if not creator_name:
                 raise ValueError("creator_name is required for remove_creator.")
-            target_l = creator_name.strip().lower()
+            target_l = creator_name.strip().lstrip("@").lower()
             before = len(items)
             items = [i for i in items if i["creator"].lower() != target_l]
             if len(items) == before:
@@ -638,7 +709,7 @@ class CampaignPlanner:
             if not creator_name:
                 raise ValueError("creator_name is required for add_creator.")
             count = int(post_count or 1)
-            if any(i["creator"].lower() == creator_name.strip().lower() for i in items):
+            if any(i["creator"].lower() == creator_name.strip().lstrip("@").lower() for i in items):
                 raise ValueError(f"Creator '{creator_name}' is already in the plan.")
             items.append({"creator": creator_name, "post_count": count})
             notes.append(f"Added '{creator_name}' with {count} post(s).")
@@ -649,7 +720,7 @@ class CampaignPlanner:
                 raise ValueError("creator_name and post_count are required for set_post_count.")
             found = False
             for i in items:
-                if i["creator"].lower() == creator_name.strip().lower():
+                if i["creator"].lower() == creator_name.strip().lstrip("@").lower():
                     i["post_count"] = int(post_count)
                     found = True
             if not found:
@@ -669,14 +740,14 @@ class CampaignPlanner:
 
     @staticmethod
     def _selection_reason(candidate: dict[str, Any]) -> str:
-        details = ["Selected by OR-Tools CP-SAT solver"]
+        details = []
         if candidate["predicted_likes"] is not None:
-            details.append(f"saved estimated likes/post: {candidate['predicted_likes']:,.2f}")
+            details.append(f"{candidate['predicted_likes']:,.0f} estimated likes per post")
         if candidate["relevance_score"] is not None:
-            details.append(f"relevance similarity: {candidate['relevance_score']:.3f}")
+            details.append(f"caption similarity {candidate['relevance_score']:.3f}")
         if candidate["anomaly_rate"] is not None:
-            details.append(f"historical outlier rate: {candidate['anomaly_rate']:.3f}")
-        return "; ".join(details) + "."
+            details.append(f"{candidate['anomaly_rate']:.1%} of reviewed posts flagged as unusual")
+        return "Selected for the overall allocation. " + ", ".join(details) + "."
 
     @classmethod
     def _greedy(
@@ -788,7 +859,7 @@ class CampaignPlanner:
             "rejected_candidates": rejected_candidates,
             "sample_limitation": sample_limitation,
             "objective_note": (
-                "OR-Tools CP-SAT maximizes sum(post_count × predicted_likes × relevance_factor × (1 - anomaly_rate)) "
+                "The solver maximizes combined per-post scores using saved engagement, relevance and risk data "
                 "subject to all campaign constraints. Estimates are planning signals, not guaranteed outcomes."
                 if status in {"OPTIMAL", "FEASIBLE"}
                 else (

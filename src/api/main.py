@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import logging
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,7 +25,7 @@ async def lifespan(_app: FastAPI):
     logger.info("Starting %s v%s (%s)", settings.app_name, settings.app_version, settings.app_env)
     get_database().init_schema()
     if settings.preload_models:
-        get_model_registry().load_all()
+        threading.Thread(target=get_model_registry().load_all, daemon=True).start()
     yield
     logger.info("Shutting down %s", settings.app_name)
 

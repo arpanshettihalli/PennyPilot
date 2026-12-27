@@ -3,7 +3,7 @@ import { CircleAlert, LoaderCircle, RefreshCw, Search, Users } from 'lucide-reac
 import { fmtNum, fmtPct, inr, rateForFollowers } from '../api.js';
 import { StatusBadge } from './StatusBadge.jsx';
 
-export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts, onOptimize, loading }) {
+export function CreatorsView({ creators, evidence, budget, selected, onToggle, onSetPosts, onOptimize, loading, pending, onReset, needsBrief, approved }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [onlySelected, setOnlySelected] = useState(false);
@@ -49,30 +49,31 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
 
   const liveWarnings = [];
   if (pickedList.length > 0) {
-    if (pickedList.length < 4) liveWarnings.push(`Need at least 4 distinct creators (currently ${pickedList.length}).`);
+    if (pickedList.length < 4) liveWarnings.push(`A plan needs 4 creators. PennyPilot can add the remaining ${4 - pickedList.length}.`);
     if (megaCount > 2) liveWarnings.push(`Max 2 creators with 1M+ followers allowed (currently ${megaCount}).`);
-    if (totalCost > budget) liveWarnings.push(`Total cost (${inr(totalCost)}) exceeds budget (${inr(budget)}).`);
+    if (budget && totalCost > budget) liveWarnings.push(`Total cost (${inr(totalCost)}) exceeds budget (${inr(budget)}).`);
     pickedList.forEach((p) => {
-      if (p.cost > perCreatorCap) liveWarnings.push(`${p.creator} exceeds 35% cap (${inr(p.cost)} > ${inr(perCreatorCap)}).`);
+      if (budget && p.cost > perCreatorCap) liveWarnings.push(`${p.creator} exceeds 35% cap (${inr(p.cost)} > ${inr(perCreatorCap)}).`);
     });
   }
 
   return (
-    <div className="view-stack">
-      <section className="panel">
-        <div className="panel-heading">
+    <div className="page-stack">
+      <section className="card">
+        <div className="card-head">
           <div>
             <div className="eyebrow">CREATOR SELECTION</div>
-            <h2>Filter & review candidates</h2>
+            <h2>Explore creators</h2>
           </div>
           <span className="count-pill">{pickedList.length} selected · {inr(totalCost)}</span>
         </div>
 
-        <div className="toolbar-row">
-          <div className="search-input">
+        <p className="field-hint">Showing {filtered.length} of {creators.length} historical profiles. {evidence} Prices are planning estimates based on follower tiers. Verify audience fit and quotes before approval.</p>
+        <div className="toolbar">
+          <div className="search-box">
             <Search size={15} />
             <input
-              placeholder="Search creators or category..."
+              placeholder="Search creators or follower tier..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -80,11 +81,11 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
           <select value={category} onChange={(e) => setCategory(e.target.value)}>
             {categories.map((cat) => (
               <option key={cat} value={cat}>
-                {cat === 'all' ? 'All categories' : cat}
+                {cat === 'all' ? 'All follower tiers' : cat}
               </option>
             ))}
           </select>
-          <label className="checkbox-pill">
+          <label className="checkbox-row">
             <input
               type="checkbox"
               checked={onlySelected}
@@ -94,11 +95,12 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
           </label>
         </div>
 
+        {approved && <p className="callout callout-warn">Saving a revised plan requires a new approval.</p>}
         {liveWarnings.length > 0 && (
-          <div className="notice strong-warn mt-14">
+          <div className="callout callout-info callout-warn mt-16">
             <CircleAlert size={15} />
             <div>
-              <strong>Constraint preview warnings:</strong>
+              <strong>Before you continue</strong>
               {liveWarnings.map((w, i) => (
                 <div key={i}>• {w}</div>
               ))}
@@ -106,8 +108,30 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
           </div>
         )}
 
+        <div className="toolbar-inline mt-16">
+          {needsBrief ? (
+            <button className="btn btn-primary" onClick={() => onOptimize(false)}>Continue to brief</button>
+          ) : (
+            <>
+              <button className="btn btn-primary" onClick={() => onOptimize(!!pickedList.length)}
+                disabled={!!loading || !creators.length || (pending && !pickedList.length)}>
+                {loading === 'planner' ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}
+                {pickedList.length ? 'Keep my picks and fill budget' : 'Build suggested plan'}
+              </button>
+              {pickedList.length > 0 && <button className="btn btn-secondary" disabled={!!loading}
+                onClick={() => onOptimize(false)}>Use only my picks</button>}
+            </>
+          )}
+          {pending && <button className="btn btn-ghost" disabled={!!loading} onClick={onReset}>Undo selection changes</button>}
+        </div>
+        <p className="field-hint">
+          {needsBrief ? 'Your picks will carry over. Save and view insights before planning.' :
+            pending && !pickedList.length ? 'Choose at least one creator or undo your changes.' :
+            pickedList.length ? 'Fill budget keeps your selected post counts and can add eligible creators. Unchecked creators from your saved plan stay excluded.' :
+            'Let PennyPilot suggest a plan or choose creators below.'}
+        </p>
         {!creators.length ? (
-          <div className="empty-state">
+          <div className="empty-box">
             <Users size={26} />
             <strong>No candidate pool loaded</strong>
             <span>
@@ -116,14 +140,15 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
             </span>
           </div>
         ) : (
-          <div className="table-wrap mt-14">
+          !filtered.length ? <p className="text-muted mt-16">No matching creators. Change the search or filters.</p> :
+          <div className="table-wrap mt-16">
             <table>
               <thead>
                 <tr>
                   <th>Creator</th>
                   <th>Followers</th>
-                  <th>Pred. likes</th>
-                  <th>Relevance</th>
+                  <th>Est. likes</th>
+                  <th>Similarity</th>
                   <th>Outlier rate</th>
                   <th>Rate / post</th>
                   <th>Posts</th>
@@ -131,14 +156,14 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
                 </tr>
               </thead>
               <tbody>
-                {filtered.slice(0, 120).map((c) => {
+                {filtered.map((c) => {
                   const sel = selected[c.creator];
                   const posts = Number(sel?.post_count || 1);
                   const cost = sel?.selected ? c.price_per_post * posts : 0;
                   return (
                     <tr key={c.creator} className={sel?.selected ? 'selected-row' : ''}>
                       <td>
-                        <label className="creator-check">
+                        <label className="checkbox-row">
                           <input type="checkbox" checked={!!sel?.selected} onChange={() => onToggle(c.creator)} />
                           <span>
                             <b>{c.creator}</b>
@@ -153,6 +178,7 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
                       <td>{inr(c.price_per_post)}</td>
                       <td>
                         <select
+                          aria-label={c.creator + ' posts'}
                           value={posts}
                           disabled={!sel?.selected}
                           onChange={(e) => onSetPosts(c.creator, Number(e.target.value))}
@@ -171,12 +197,6 @@ export function CreatorsView({ creators, budget, selected, onToggle, onSetPosts,
           </div>
         )}
 
-        <div className="button-row mt-14">
-          <button className="primary-button" onClick={onOptimize} disabled={loading !== '' || !creators.length}>
-            {loading === 'planner' ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}
-            {pickedList.length > 0 ? 'Recalculate Selected Creators' : 'Auto-Optimize with OR-Tools CP-SAT'}
-          </button>
-        </div>
       </section>
     </div>
   );
