@@ -34,18 +34,18 @@ export function ApprovalView({ campaign, loading, onApprove }) {
           <>
             <p>{campaign.brief}</p>
             <p className="field-hint">Approval saves this version. It does not contact creators or spend money.</p>
-            <p>Budget {inr(campaign.budget)} · {campaign.target_audience}</p>
+            <p>Budget {inr(campaign.budget)}{campaign.target_audience && ' · ' + campaign.target_audience}</p>
             <p className="field-hint">{[campaign.objective, campaign.target_demographics, campaign.geography, campaign.duration, campaign.target_topics?.join(', ')].filter(Boolean).join(' · ')}</p>
             <p className="field-hint">{plan.sample_limitation}</p>
             {campaign.restrictions && <p>Check these requirements manually before approval — {campaign.restrictions}</p>}
             <div className="grid-4">
-              <div className="metric-tile"><small>Campaign</small><strong>{campaign?.brand_name || campaign?.id}</strong></div>
+              <div className="metric-tile"><small>Campaign</small><strong>{campaign.brand_name || campaign.brief?.slice(0, 60) || campaign.id}</strong></div>
               <div className="metric-tile"><small>Total spend</small><strong>{inr(plan.total_spend)}</strong></div>
               <div className="metric-tile"><small>Creators / Posts</small><strong>{plan.creator_count} / {plan.total_posts}</strong></div>
               <div className="metric-tile"><small>Estimated likes</small><strong>{fmtNum(plan.estimated_likes)}</strong></div>
             </div>
 
-            <div className="table-wrap mt-16">
+            <div className="table-wrap mt-16" data-guide="allocation" tabIndex={-1}>
               <table>
                 <thead>
                   <tr>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, Search } from 'lucide-react';
+import { ArrowRight, Check, FolderKanban, Search } from 'lucide-react';
 import { inr, fmtNum, fmtPct } from '../api.js';
 import { StatusBadge } from './StatusBadge.jsx';
 import { AgentsView } from './AgentsView.jsx';
@@ -51,14 +51,14 @@ export function CampaignList({ campaigns, campaign, onSelectCampaign, onNavigate
     (!status || c.status === status) &&
     [c.brand_name, c.brief, c.id].some(s => s?.toLowerCase().includes(query.trim().toLowerCase())));
   return (
-    <section className="card">
+    <section className={compact ? "card" : "card campaign-library"}>
       <div className="card-head">
         <h2>{compact ? 'Recent campaigns' : 'My campaigns'}</h2>
-        <button className="btn btn-secondary btn-sm" onClick={() => onNavigate(compact ? 'campaigns' : 'new')}>
+        <button className={compact ? "text-action" : "btn btn-primary"} onClick={() => onNavigate(compact ? 'campaigns' : 'new')}>
           {compact ? 'View all' : 'Create campaign'} <ArrowRight size={14} />
         </button>
       </div>
-      {!compact && <div className="toolbar">
+      {!compact && campaigns.length > 0 && <div className="toolbar">
         <div className="search-box"><Search size={16} /><input aria-label="Search campaigns" placeholder="Search by brand, brief or ID"
           value={query} onChange={e => setQuery(e.target.value)} /></div>
         <select aria-label="Campaign status" value={status} onChange={e => setStatus(e.target.value)}>
@@ -75,7 +75,13 @@ export function CampaignList({ campaigns, campaign, onSelectCampaign, onNavigate
           </div>
           <StatusBadge status={c.status} />
         </button>)}
-        {!visible.length && <p className="text-muted">{campaigns.length ? 'No matching campaigns.' : 'Your saved campaigns will appear here.'}</p>}
+        {!visible.length && (!compact && !campaigns.length ? (
+          <div className="empty-box">
+            <span className="empty-icon"><FolderKanban size={22}/></span>
+            <h3>No saved campaigns yet</h3>
+            <p>Create a campaign and save your brief to return here for creator selections, budget plans and approvals.</p>
+          </div>
+        ) : <p className="text-muted">{campaigns.length ? 'No matching campaigns.' : 'Your saved campaigns will appear here.'}</p>)}
       </div>
     </section>
   );
@@ -94,7 +100,7 @@ export function Insights({ campaign, health, navigate, onOptimize, pending, load
         <div className="card-head">
           <div><div className="eyebrow">Campaign insights</div><h2>Choose how to build your plan</h2></div>
           <div className="toolbar-inline">
-            <button className="btn btn-secondary" onClick={() => navigate('creators')}>Review creators</button>
+            <button className="btn btn-secondary" data-guide="compare" onClick={() => navigate('creators')}>Review creators</button>
             {!pending && <button className="btn btn-primary" disabled={!!loading || (!campaign.plan && candidates.length < 4)}
               onClick={() => campaign.plan ? navigate('planner') : onOptimize()}>
               {campaign.plan ? 'View budget plan' : loading ? 'Building plan…' : 'Build suggested plan'} <ArrowRight size={15}/>

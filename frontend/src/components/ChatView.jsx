@@ -258,7 +258,7 @@ export function ChatView({ campaign, health, onResume, onBusy, onCampaignUpdated
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Describe your campaign or ask to adjust creators and budget..."
+            data-guide="message" placeholder="Describe your campaign or ask to adjust creators and budget..."
             disabled={sending}
           />
           <button className="btn btn-primary btn-sm" type="submit" disabled={sending || !input.trim()}>

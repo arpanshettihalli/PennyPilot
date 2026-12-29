@@ -17,7 +17,7 @@ export function PlannerView({ plan, budget, loading, onOptimize, onModifyAction,
           <Wallet size={28} />
           <strong>No campaign plan generated yet</strong>
           <span>Run the optimizer for budget {inr(budget)} or manually select creators first.</span>
-          <button className="btn btn-primary btn-sm mt-16" onClick={onOptimize} disabled={loading !== ''}>
+          <button className="btn btn-primary btn-sm mt-16" data-guide="generate" onClick={onOptimize} disabled={loading !== ''}>
             {loading === 'planner' ? <LoaderCircle className="spin" size={15} /> : <RefreshCw size={15} />}
             Generate Plan
           </button>
@@ -124,7 +124,7 @@ export function PlannerView({ plan, budget, loading, onOptimize, onModifyAction,
             <button className="btn btn-secondary" onClick={() => onModifyAction({ action: 'reallocate_remaining' })} disabled={loading !== ''}>
               <RefreshCw size={15} /> Rebuild plan
             </button>
-            <button className="btn btn-success btn-sm" onClick={onGoApproval} disabled={!plan.valid}>
+            <button className="btn btn-success btn-sm" data-guide="review" onClick={onGoApproval} disabled={!plan.valid}>
               <BadgeCheck size={15} /> Review plan
             </button>
           </div>
@@ -145,7 +145,7 @@ export function PlannerView({ plan, budget, loading, onOptimize, onModifyAction,
         <div className="page-stack">
           <section className="card">
             <div className="eyebrow">Budget and creator rules</div>
-            <h2>Validation checklist</h2>
+            <h2 data-guide="checks" tabIndex={-1}>Validation checklist</h2>
             <div className="readiness-list mt-16">
               {checks.map((chk, idx) => (
                 <div className="readiness-row" key={idx}>

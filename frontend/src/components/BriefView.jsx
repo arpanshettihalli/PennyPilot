@@ -63,7 +63,7 @@ export function BriefView({ campaign, loading, onSaveCampaign, onCreateNew, onAn
 
         <label className="mt-16">
           Campaign description / brief
-          <textarea maxLength={5000} placeholder="Describe the product, who it is for and what you want to achieve." value={form.brief} onChange={set('brief')} rows={4} />
+          <textarea data-guide="description" maxLength={5000} placeholder="Describe the product, who it is for and what you want to achieve." value={form.brief} onChange={set('brief')} rows={4} />
         </label>
 
         <div className="form-row grid-2">
@@ -124,7 +124,7 @@ export function BriefView({ campaign, loading, onSaveCampaign, onCreateNew, onAn
           </div>
           <div className="budget-controls">
             <input
-              aria-label="Budget in rupees" type="number" placeholder="Budget in ₹"
+              data-guide="budget" aria-label="Budget in rupees" type="number" placeholder="Budget in ₹"
               min="1" max="100000000"
               step="1"
               value={form.budget}
@@ -151,7 +151,7 @@ export function BriefView({ campaign, loading, onSaveCampaign, onCreateNew, onAn
           <button
             className="btn btn-primary"
             disabled={!!loading || !valid}
-            onClick={() => onAnalyze(buildPayload(), captionFile)}
+            data-guide="analyze" onClick={() => onAnalyze(buildPayload(), captionFile)}
           >
             {loading === 'analysis' ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />}
             Save and view insights

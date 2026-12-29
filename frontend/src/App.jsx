@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, CircleAlert, FolderKanban, LayoutDashboard, Plus, Sparkles, Users } from 'lucide-react';
+import { Bot, CircleAlert, Compass, FolderKanban, LayoutDashboard, Plus, Users } from 'lucide-react';
 import { apiRequest } from './api.js';
+import { PilotMark } from './components/FlightArt.jsx';
+import { LandingPage } from './components/LandingPage.jsx';
+import { WorkflowGuide } from './components/WorkflowGuide.jsx';
+import { ProductTour, shouldInvite } from './components/ProductTour.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { BriefView } from './components/BriefView.jsx';
 import { CampaignList, CampaignSteps, Insights, resumeStep, titleOf } from './components/Workflow.jsx';
@@ -10,11 +14,11 @@ import { ChatView } from './components/ChatView.jsx';
 import { ApprovalView } from './components/ApprovalView.jsx';
 
 const NAV_ITEMS = [
-  ['dashboard', 'Overview', LayoutDashboard],
-  ['campaigns', 'My campaigns', FolderKanban],
-  ['new', 'Create campaign', Plus],
-  ['creators', 'Explore creators', Users],
-  ['chat', 'PennyPilot Assistant', Bot],
+  ['dashboard', 'Overview', LayoutDashboard, 'Home'],
+  ['campaigns', 'My campaigns', FolderKanban, 'Campaigns'],
+  ['new', 'Create campaign', Plus, 'Create'],
+  ['creators', 'Explore creators', Users, 'Creators'],
+  ['chat', 'PennyPilot Assistant', Bot, 'Assistant'],
 ];
 
 async function campaignIndex() {
@@ -30,6 +34,8 @@ const campaignPath = id => '/api/campaigns/' + encodeURIComponent(id);
 const lastCampaign = 'pennypilot.activeCampaign';
 
 export default function App() {
+  const [home, setHome] = useState(() => window.location.hash !== '#workspace');
+  const [entry, setEntry] = useState(() => window.location.hash === '#workspace' ? 'workspace' : null);
   const [tab, setTab] = useState('dashboard');
   const [health, setHealth] = useState(null);
   const [campaigns, setCampaigns] = useState([]);
@@ -43,6 +49,10 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [guided, setGuided] = useState(false);
+  const launcher = useRef(null);
+  const main = useRef(null);
   const refreshId = useRef(0);
 
   const picked = Object.entries(selected).filter(([, v]) => v.selected)
@@ -138,8 +148,53 @@ export default function App() {
     return !(dirty || pending) || window.confirm('Discard unsaved brief and creator changes to switch campaigns?');
   }
 
+  useEffect(() => {
+    function changePage() {
+      setHome(window.location.hash !== '#workspace');
+      setTourOpen(false);
+      setEntry(null);
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', changePage);
+    return () => window.removeEventListener('hashchange', changePage);
+  }, []);
+
+  function enterWorkspace(target) {
+    if (target !== 'tour' && home) {
+      window.history.pushState(null, '', '#workspace');
+      setHome(false);
+      window.scrollTo(0, 0);
+    }
+    setEntry(target);
+  }
+
+  useEffect(() => {
+    if (!entry || loading) return;
+    setEntry(null);
+    if (entry === 'tour' || (entry === 'workspace' && !campaign && !pending && !dirty && shouldInvite())) {
+      setTourOpen(true);
+    } else if (entry !== 'workspace') {
+      navigate(entry);
+    }
+  }, [entry, loading]);
+
+  function closeTour(target) {
+    setTourOpen(false);
+    if (target) {
+      if (home) {
+        window.history.pushState(null, '', '#workspace');
+        setHome(false);
+        window.scrollTo(0, 0);
+      }
+      navigate(target);
+      setGuided(true);
+    }
+    if (target || !home) requestAnimationFrame(() => (target ? main : launcher).current?.focus({ preventScroll: !!target }));
+  }
+
   function navigate(target) {
     if (loading) return;
+    if (['dashboard', 'campaigns', 'new'].includes(target)) setGuided(false);
     if (target === 'new') {
       if (!canSwitch()) return;
       activate(null);
@@ -241,20 +296,29 @@ export default function App() {
 
   const listProps = { campaign, campaigns, onSelectCampaign: selectCampaign, onNavigate: navigate };
   return (
-    <div className="app-shell">
+    <>
+      {home && <LandingPage creators={poolCreators} active={!!campaign || dirty || pending}
+        connectionError={connectionError} onOpen={enterWorkspace} waiting={!!entry} />}
+      {tourOpen && <ProductTour creators={poolCreators} active={!!campaign} unsaved={dirty || pending} onExit={closeTour} />}
+      <div hidden={home}>
+      <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark"><Sparkles size={19} /></div>
-          <div><strong>PennyPilot</strong><span>Campaign planning</span></div>
-        </div>
+        <a href="#home" className="brand pp-home-link" aria-label="PennyPilot home">
+          <PilotMark/>
+          <strong>PennyPilot</strong>
+        </a>
         <nav className="nav-list" aria-label="Workspace">
-          {NAV_ITEMS.map(([id, label, Icon]) => (
-            <button key={id} disabled={!!loading}
-              className={'nav-item ' + (tab === id || (id === 'new' && tab === 'brief' && !campaign) ? 'active' : '')}
+          {NAV_ITEMS.map(([id, label, Icon, shortLabel]) => (
+            <button key={id} aria-label={label} disabled={!!loading}
+              className="nav-item" aria-current={tab === id || (id === 'new' && tab === 'brief' && !campaign) ? 'page' : undefined}
               onClick={() => navigate(id)}>
-              <Icon size={17} /><span>{label}</span>
+              <Icon size={18} /><span className="nav-full">{label}</span><span className="nav-short">{shortLabel}</span>
             </button>
           ))}
+          <button className="nav-item tour-launcher" ref={launcher} disabled={!!loading}
+            aria-haspopup="dialog" onClick={() => setTourOpen(true)}>
+            <Compass size={17} /><span>Take a tour</span>
+          </button>
         </nav>
         {(campaign || dirty || pending) && <div className="sidebar-active-campaign">
           <small>Active campaign</small>
@@ -271,7 +335,7 @@ export default function App() {
           <small>Approval required · No automatic spending</small>
         </div>
       </aside>
-      <main className="main-content" aria-busy={!!loading}>
+      <main ref={main} tabIndex={-1} className="main-content" aria-busy={!!loading}>
         {connectionError && <div className="callout callout-danger error" role="alert">{connectionError} Retrying automatically.</div>}
         {error && <div className="callout callout-danger error" role="alert">
           <CircleAlert size={16}/><span>{error}</span><button onClick={() => setError('')}>Dismiss</button>
@@ -279,6 +343,8 @@ export default function App() {
         {notice && <div role="status" className="callout callout-info workflow-note">{notice}</div>}
         {loading === 'opening' && <p role="status">Opening workspace…</p>}
         {inFlow && <CampaignSteps {...{ campaign, tab, navigate, dirty, pending, loading }} />}
+        {guided && !blocked && <WorkflowGuide {...{ tab, campaign, dirty, draft, pending, picked, loading }}
+          onEnd={() => setGuided(false)} />}
         {blocked && <div className="callout callout-warn">
           <span>{dirty ? 'Save your brief before continuing.' : 'Recalculate your creator changes before continuing.'}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => navigate(step)}>{dirty ? 'Edit brief' : 'Review selections'}</button>
@@ -321,6 +387,8 @@ export default function App() {
             campaign={campaign} loading={loading} onApprove={approve} />}
         </div>
       </main>
-    </div>
+      </div>
+      </div>
+    </>
   );
 }

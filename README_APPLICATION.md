@@ -40,6 +40,22 @@ npm run dev --prefix frontend -- --host 127.0.0.1 --port 5173
 
 Open [PennyPilot](http://127.0.0.1:5173/) and [service status](http://127.0.0.1:5173/api/health). The pool and planner can be used during model loading. The first assistant response may take longer while Qwen loads.
 
+## Landing page
+
+Choose **Plan a campaign** to open a brief or **Continue campaign** to return to work in progress. **Open workspace** takes you into the app. You can bookmark the [workspace](http://127.0.0.1:5173/#workspace) directly. Click the PennyPilot logo to return home without clearing the current draft.
+
+Select **Discover**, **Plan** or **Review** in the campaign toolkit to explore a feature and open its workspace. The chart groups historical profiles by follower count in batches of up to eight and plots each group's mean predicted likes per post. The number above it is the mean across individual profiles. These estimates do not measure campaign results.
+
+## Guided tour
+
+Choose **Take a tour** on the landing page or in the workspace navigation for a three-step walkthrough. First-time visitors using **Open workspace** can start or skip the invitation. Resuming a saved campaign bypasses it. The browser remembers dismissal or completion locally. The walkthrough uses the same budget preview as Overview and saves no practice edits.
+
+1. Pick a budget or enter your own, then select **Preview plan**. **Skip preview** goes directly to workspace choices.
+2. Change a creator’s post count. Compare the new total with the remaining budget and the 35% limit. **Reset mix** restores the proposed counts.
+3. Select a workspace for contextual help. **Show me** focuses the next control. **End guide** hides the tips. **Finish tour** returns to the previous screen.
+
+The guided workspace uses normal save behavior. Saving a brief or requesting a campaign in chat creates a real record. The tour never sends messages or approves a plan.
+
 ## Try it without saving anything
 
 1. On **Overview**, enter a whole-rupee amount under **Try the planner without saving**. Choose **Preview plan**. The preview runs the budget solver on the historical pool. It ignores the active brief and any saved selections.

@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Activity,
-  ArrowRight,
+  ArrowUpRight,
   Bot,
   CircleAlert,
   Clock,
@@ -9,10 +9,40 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { FlightArt } from './FlightArt.jsx';
 import { BudgetPreview } from './BudgetPreview.jsx';
 import { CampaignList, titleOf } from './Workflow.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 import { fmtNum, inr } from '../api.js';
+
+function CreatorPool({ creators, onExplore }) {
+  const tiers = new Map();
+  for (const creator of [...creators].sort((a, b) => a.followers - b.followers)) {
+    const label = creator.category || 'Unspecified';
+    tiers.set(label, (tiers.get(label) || 0) + 1);
+  }
+  const peak = Math.max(1, ...tiers.values());
+
+  return (
+    <section className="card creator-pool">
+      <div className="card-head">
+        <h2>Creator pool</h2>
+        <button className="text-action" onClick={onExplore}>Explore <ArrowUpRight size={16}/></button>
+      </div>
+      <p className="field-hint">{creators.length
+        ? fmtNum(creators.length) + ' historical profiles by follower count'
+        : 'No historical profiles loaded.'}</p>
+      <dl className="pool-bars">
+        {Array.from(tiers, ([tier, count]) => (
+          <div key={tier}>
+            <dt>{tier}</dt>
+            <dd><span aria-hidden="true"><i style={{ width: (100 * count / peak) + '%' }} /></span>{fmtNum(count)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 export function DashboardView({
   health,
@@ -34,26 +64,24 @@ export function DashboardView({
   const serviceEntries = health?.services ? Object.entries(health.services) : [];
 
   return (
-    <div className="page-stack">
-      <div className="hero-card">
+    <div className="page-stack dashboard">
+      <header className="overview-hero">
         <div>
-          <div className="eyebrow">CAMPAIGN OVERVIEW</div>
-          <h1>
-            Welcome to <em>PennyPilot</em>
-          </h1>
-          <p>
-            Describe your campaign, compare creators and review how the budget would be split. Nothing is booked or spent.
-          </p>
+          <h1>Campaign overview<span>.</span></h1>
+          <p>{campaign || hasDraft
+            ? 'Pick up where you left off or test a different budget below.'
+            : 'Set your budget, find creators and decide how many posts to fund.'}</p>
+          <div className="hero-actions">
+            <button className="btn btn-primary btn-lg" onClick={() => onNavigate(campaign || hasDraft ? 'resume' : 'new')}>
+              {campaign || hasDraft ? 'Continue campaign' : 'Create campaign'} <ArrowUpRight size={18} />
+            </button>
+            <button className="btn btn-secondary btn-lg" onClick={() => onNavigate('chat')}>
+              <Bot size={18} /> Open assistant
+            </button>
+          </div>
         </div>
-        <div className="hero-actions">
-          <button className="btn btn-primary btn-sm" onClick={() => onNavigate(campaign || hasDraft ? 'resume' : 'new')}>
-            {campaign || hasDraft ? 'Continue campaign' : 'Create campaign'} <ArrowRight size={15} />
-          </button>
-          <button className="btn btn-secondary" onClick={() => onNavigate('chat')}>
-            <Bot size={15} /> Open assistant
-          </button>
-        </div>
-      </div>
+        <FlightArt className="overview-art" />
+      </header>
 
       {campaign && <div className="grid-4">
         <div className="metric-tile">
@@ -82,7 +110,10 @@ export function DashboardView({
         </div>
       </div>}
 
-      <BudgetPreview creators={creators} />
+      <div className="overview-tools">
+        <BudgetPreview creators={creators} />
+        <CreatorPool creators={creators} onExplore={() => onNavigate('creators')} />
+      </div>
 
       <div className="grid-2">
         <CampaignList compact {...{ campaigns, campaign, onSelectCampaign, onNavigate }} />
@@ -98,7 +129,7 @@ export function DashboardView({
         </section>
       </div>
       <details className="card">
-        <summary>Campaign tools and service status · {health?.status || 'Connecting…'}</summary>
+        <summary>System status · {health?.status || 'Connecting…'}</summary>
           {!health ? (
             <p className="text-muted">Connecting to PennyPilot API…</p>
           ) : (

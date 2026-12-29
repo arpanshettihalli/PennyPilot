@@ -73,7 +73,7 @@ export function CreatorsView({ creators, evidence, budget, selected, onToggle, o
           <div className="search-box">
             <Search size={15} />
             <input
-              placeholder="Search creators or follower tier..."
+              data-guide="search" placeholder="Search creators or follower tier..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -110,10 +110,10 @@ export function CreatorsView({ creators, evidence, budget, selected, onToggle, o
 
         <div className="toolbar-inline mt-16">
           {needsBrief ? (
-            <button className="btn btn-primary" onClick={() => onOptimize(false)}>Continue to brief</button>
+            <button className="btn btn-primary" data-guide="continue" onClick={() => onOptimize(false)}>Continue to brief</button>
           ) : (
             <>
-              <button className="btn btn-primary" onClick={() => onOptimize(!!pickedList.length)}
+              <button className="btn btn-primary" data-guide="allocate" onClick={() => onOptimize(!!pickedList.length)}
                 disabled={!!loading || !creators.length || (pending && !pickedList.length)}>
                 {loading === 'planner' ? <LoaderCircle className="spin" size={16} /> : <RefreshCw size={16} />}
                 {pickedList.length ? 'Keep my picks and fill budget' : 'Build suggested plan'}
