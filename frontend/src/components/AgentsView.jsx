@@ -8,6 +8,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { apiRequest, fmtNum, fmtPct } from '../api.js';
+import { serviceMessage } from '../errors.js';
 import { StatusBadge } from './StatusBadge.jsx';
 
 export function AgentsView({ health, campaign, analysis }) {
@@ -72,7 +73,7 @@ export function AgentsView({ health, campaign, analysis }) {
       });
       setGruResult(res);
     } catch (e) {
-      setErr(e.message);
+      setErr(e instanceof SyntaxError ? 'Check the post history format. Use a JSON list with double quotes and no trailing commas.' : e.message);
     } finally {
       setBusy('');
     }
@@ -122,7 +123,7 @@ export function AgentsView({ health, campaign, analysis }) {
       </div>
 
       {err && (
-        <div className="callout callout-danger error">
+        <div className="callout callout-danger error" role="alert">
           <CircleAlert size={16} />
           <span>{err}</span>
           <button onClick={() => setErr('')}>Dismiss</button>
@@ -164,8 +165,8 @@ export function AgentsView({ health, campaign, analysis }) {
           {!activeTrends?.available ? (
             <div className="empty-box">
               <ChartNoAxesCombined size={26} />
-              <strong>{activeTrends ? 'Forecast artifact unavailable' : 'Choose Load Forecast or Save and view insights'}</strong>
-              <span>{activeTrends?.detail || 'Loads the saved 4-week historical forecast from models/trend_scout/forecast/.'}</span>
+              <strong>{activeTrends ? 'Forecast unavailable' : 'Choose Load Forecast or Save and view insights'}</strong>
+              <span>{activeTrends ? 'Try loading the forecast again later.' : 'View the saved four-week historical forecast.'}</span>
             </div>
           ) : (
             <>
@@ -224,7 +225,7 @@ export function AgentsView({ health, campaign, analysis }) {
             {!health?.agents?.influencer_intel?.available && (
               <div className="callout callout-info">
                 <CircleAlert size={15} />
-                <span>{health?.agents?.influencer_intel?.detail || 'GRU artifact not loaded.'}</span>
+                <span>{serviceMessage('influencer_intel', health?.agents?.influencer_intel)}</span>
               </div>
             )}
             <div className="form-row grid-2 mt-16">
@@ -370,7 +371,7 @@ export function AgentsView({ health, campaign, analysis }) {
                 {auditResult.anomaly?.indicators?.map((ind, i) => (
                   <small key={i}>• {ind}</small>
                 ))}
-                <small className="warn-text">{auditResult.anomaly?.warning}</small>
+                <small className="warn-text">{auditResult.anomaly?.available ? auditResult.anomaly.warning : serviceMessage('campaign_auditor_anomaly', auditResult.anomaly)}</small>
               </div>
               <div className="result-box">
                 <h3>Semantic Relevance (all-MiniLM-L6-v2)</h3>
@@ -381,7 +382,7 @@ export function AgentsView({ health, campaign, analysis }) {
                     • [{ex.cosine_similarity}] {ex.caption}
                   </small>
                 ))}
-                <small className="warn-text">{auditResult.relevance?.warning}</small>
+                <small className="warn-text">{auditResult.relevance?.available ? auditResult.relevance.warning : serviceMessage('campaign_auditor_relevance', auditResult.relevance)}</small>
               </div>
             </div>
           )}

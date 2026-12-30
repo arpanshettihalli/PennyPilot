@@ -103,7 +103,7 @@ export default function App() {
           const pool = await apiRequest('/api/creators?limit=500');
           if (stopped) return;
           setPoolCreators(pool.creators);
-          if (!pool.available) setError(pool.detail || 'Creator records are unavailable. You can still work on briefs.');
+          if (!pool.available) setError('Creator profiles are unavailable. You can still work on your brief.');
           const id = sessionStorage.getItem(lastCampaign);
           if (id) {
             try {

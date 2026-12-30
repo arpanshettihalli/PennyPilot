@@ -1,4 +1,6 @@
-const RAW_API = import.meta.env.VITE_API_BASE_URL;
+import { requestMessage } from './errors.js';
+
+const RAW_API = import.meta.env?.VITE_API_BASE_URL;
 // Default to empty string so local Vite dev proxy and Docker Nginx proxy both handle /api cleanly.
 export const API_BASE = RAW_API !== undefined ? RAW_API.replace(/\/$/, '') : '';
 
@@ -38,28 +40,14 @@ export async function apiRequest(path, options = {}) {
       ...options,
     });
   } catch (networkErr) {
-    const target = API_BASE || window.location.origin;
-    const err = new Error(
-      `Cannot reach PennyPilot API (${target}${path}). Ensure the FastAPI backend is running on port 8000.`
-    );
-    err.cause = networkErr;
-    throw err;
+    throw new Error('Can’t reach PennyPilot. Check your connection and try again.', { cause: networkErr });
   }
-  const body = await response.json().catch(() => ({}));
-  if (response.ok && !response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('The API returned a web page. Check the /api proxy configuration.');
+  const body = await response.json().catch(() => undefined);
+  if (response.ok && (body === undefined || !response.headers.get('content-type')?.includes('application/json'))) {
+    throw new Error('PennyPilot couldn’t load the requested data. Try again in a moment.');
   }
   if (!response.ok) {
-    const detail = body?.detail;
-    const message =
-      Array.isArray(detail) ? detail.map(e => e.loc.slice(1).join('.') + ' ' + e.msg).join(', ')
-        : !detail && response.status >= 500 ? 'The PennyPilot server is starting or unavailable.'
-        : typeof detail === 'string'
-        ? detail
-        : detail?.error
-        ? `${detail.error}${detail.reason ? ` (${detail.reason})` : ''}`
-        : `Request failed (${response.status})`;
-    const err = new Error(message);
+    const err = new Error(requestMessage(path, response.status, body?.detail));
     err.status = response.status;
     err.payload = body;
     throw err;

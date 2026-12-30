@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Plus, Send, User, Wrench } from 'lucide-react';
 import { apiRequest } from '../api.js';
+import { serviceMessage } from '../errors.js';
 import { StatusBadge } from './StatusBadge.jsx';
 
 const SUGGESTED_PROMPTS = [
@@ -76,6 +77,7 @@ export function ChatView({ campaign, health, onResume, onBusy, onCampaignUpdated
     const optimisticUser = { id: `tmp_${Date.now()}`, role: 'user', content: text };
     setMessages((prev) => [...prev, optimisticUser]);
 
+    let sent = false;
     try {
       const res = await apiRequest('/api/chat', {
         method: 'POST',
@@ -85,6 +87,7 @@ export function ChatView({ campaign, health, onResume, onBusy, onCampaignUpdated
           campaign_id: campaign?.id || null,
         }),
       });
+      sent = true;
       setActiveConvId(res.conversation_id);
       if (res.updated_campaign && onCampaignUpdated) {
         onCampaignUpdated(res.updated_campaign);
@@ -94,15 +97,13 @@ export function ChatView({ campaign, health, onResume, onBusy, onCampaignUpdated
       setMessages(full.messages || []);
       loadConversations();
     } catch (e) {
-      setError(e.message);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err_${Date.now()}`,
-          role: 'system',
-          content: `Conversational AI unavailable: ${e.message}`,
-        },
-      ]);
+      setError(sent ? 'Message sent. Reopen the conversation to load the reply.' : e.message);
+      if (sent || e.payload?.detail?.ollama_available === false) {
+        loadConversations();
+      } else {
+        setMessages(prev => prev.filter(msg => msg !== optimisticUser));
+        setInput(text);
+      }
     } finally {
       setSending(false);
       onBusy(false);
@@ -156,19 +157,15 @@ export function ChatView({ campaign, health, onResume, onBusy, onCampaignUpdated
           />
         </div>
 
-        {!ollamaHealth?.available && (
-          <div className="callout callout-info callout-warn">
-            <CircleAlert size={16} />
-            <div>
-              <strong>Conversational model offline:</strong>{' '}
-              {ollamaHealth?.detail || 'The private server-side Ollama service is unreachable.'} All
-              other campaign tools remain usable.
-            </div>
+        {!ollamaHealth?.available && !error && (
+          <div className="callout callout-warn" role="status">
+            <CircleAlert size={16} aria-hidden="true" />
+            <span>{serviceMessage('conversational_agent', ollamaHealth)}</span>
           </div>
         )}
 
         {error && (
-          <div className="callout callout-danger error mt-8">
+          <div className="callout callout-danger error mt-8" role="alert">
             <CircleAlert size={15} />
             <span>{error}</span>
             <button onClick={() => setError('')}>Dismiss</button>

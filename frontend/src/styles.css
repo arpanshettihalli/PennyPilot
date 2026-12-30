@@ -1149,6 +1149,8 @@ td strong {
   overflow: hidden;
 }
 
+.chat-panel > .callout > span { flex: 1; min-width: 0; }
+
 .chat-header {
   padding: 16px 20px;
   border-bottom: 1px solid var(--border);

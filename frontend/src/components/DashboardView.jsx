@@ -14,6 +14,7 @@ import { BudgetPreview } from './BudgetPreview.jsx';
 import { CampaignList, titleOf } from './Workflow.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 import { fmtNum, inr } from '../api.js';
+import { serviceMessage } from '../errors.js';
 
 function CreatorPool({ creators, onExplore }) {
   const tiers = new Map();
@@ -131,14 +132,14 @@ export function DashboardView({
       <details className="card">
         <summary>System status · {health?.status || 'Connecting…'}</summary>
           {!health ? (
-            <p className="text-muted">Connecting to PennyPilot API…</p>
+            <p className="text-muted">Connecting to PennyPilot…</p>
           ) : (
             <div className="readiness-list">
               {agentEntries.map(([key, item]) => (
                 <div className="readiness-row" key={key}>
                   <div>
                     <strong>{key.replaceAll('_', ' ')}</strong>
-                    {item.detail && <small className="warn-text">{item.detail}</small>}
+                    {!item.available && <small className="warn-text">{serviceMessage(key, item)}</small>}
                     {item.sample_limitation && <small>{item.sample_limitation}</small>}
                   </div>
                   <StatusBadge status={item.status || (item.available ? 'available' : 'unavailable')} />
@@ -149,7 +150,7 @@ export function DashboardView({
                   <div>
                     <strong>{key.replaceAll('_', ' ')}</strong>
                     {item.model && <small>Model: {item.model}</small>}
-                    {item.detail && <small className="warn-text">{item.detail}</small>}
+                    {!item.available && <small className="warn-text">{serviceMessage(key, item)}</small>}
                   </div>
                   <StatusBadge status={item.status || (item.available ? 'available' : 'unavailable')} />
                 </div>
