@@ -1,0 +1,115 @@
+.tour-invite-anchor { position: relative; }
+.tour-invite {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--success-border);
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+}
+.tour-invite::before, .stop-bubble::before {
+  content: '';
+  position: absolute;
+  background: inherit;
+  width: 12px;
+  height: 12px;
+  border-top: inherit;
+  border-left: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
+}
+.tour-invite::before { top: 0; left: calc(100% - 56px); }
+.pp-home .tour-invite button { padding: 9px 0 9px 13px; font-size: 12px; font-weight: 650; }
+.pp-home .tour-invite button:last-child { display: grid; padding: 10px; }
+.pp-home .tour-invite button:hover { color: var(--ink); }
+.tour-invite-anchor:has(.tour-invite) .pp-watch span {
+  color: var(--primary);
+  border-color: currentColor;
+}
+.pp-intro:has(.tour-invite) { padding-bottom: max(74px, 7.5vh); }
+@media (min-width: 711px) and (max-width: 920px) {
+  .tour-invite { left: 0; right: auto; }
+  .tour-invite::before { left: 54px; }
+}
+@media (max-width: 370px) {
+  .tour-invite button span { display: none; }
+  .tour-invite { left: 0; right: auto; }
+  .tour-invite::before { left: 50%; }
+}
+
+body:has(.button-tour[open]) { overflow: hidden; }
+[data-stop], [data-stop="preview"] form { scroll-margin-block: 14px; }
+.button-tour {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  color: var(--ink);
+  overflow: hidden;
+}
+.button-tour::backdrop { background: transparent; }
+.stop-ring {
+  position: absolute;
+  background: transparent;
+  border: 2px solid var(--primary);
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: 0 0 0 5px #ff814c26, 0 0 0 150vmax #000a;
+  cursor: pointer;
+}
+.stop-ring:hover { border-color: var(--accent); }
+.stop-bubble {
+  position: absolute;
+  width: min(350px, calc(100% - 24px));
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 50px #0009;
+}
+.stop-bubble::before { width: 16px; height: 16px; }
+.stop-bubble[data-side="below"]::before { left: var(--tip); top: 0; }
+.stop-bubble[data-side="above"]::before { left: var(--tip); top: 100%; transform: translate(-50%, -50%) rotate(225deg); }
+.stop-bubble[data-side="right"]::before { left: 0; top: var(--tip); transform: translate(-50%, -50%) rotate(-45deg); }
+.stop-bubble[data-side="left"]::before { left: 100%; top: var(--tip); transform: translate(-50%, -50%) rotate(135deg); }
+.stop-inner { padding: 16px 19px 18px; max-height: inherit; overflow-y: auto; }
+.stop-inner header, .stop-inner footer, .stop-progress { display: flex; align-items: center; gap: 7px; }
+.stop-inner header {
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+.stop-inner header .tour-x { margin: -6px -6px -6px auto; }
+.stop-inner h2 { margin: 13px 0 6px; font-size: 20px; outline: none; }
+.stop-inner p { font-size: 14px; color: var(--ink-secondary); }
+.stop-inner footer { margin-top: 17px; justify-content: space-between; flex-wrap: wrap; }
+.stop-inner .tour-link { font-size: 12px; gap: 4px; }
+.stop-inner .stop-open { color: var(--accent); }
+.stop-inner .btn { font-size: 12px; padding: 10px 13px; gap: 5px; }
+.stop-progress { margin-top: 16px; gap: 4px; }
+.stop-progress span { height: 3px; border-radius: 3px; flex: 1; background: var(--border-strong); }
+.stop-progress .filled { background: var(--primary); }
+@media (max-width: 362px), (max-height: 500px) {
+  .stop-inner { padding: 12px; }
+  .stop-inner h2 { font-size: 17px; margin: 9px 0 4px; }
+  .stop-inner p { font-size: 13px; line-height: 1.4; }
+  .stop-inner footer, .stop-progress { margin-top: 9px; }
+  .stop-inner .btn { padding: 9px; }
+  .stop-inner footer svg { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tour-invite-anchor:has(.tour-invite) .pp-watch span { animation: invite-pulse 1.8s ease-out 3; }
+  @keyframes invite-pulse { from { box-shadow: 0 0 0 0 #ff814c88; } to { box-shadow: 0 0 0 10px #ff814c00; } }
+  .stop-inner { animation: show-stop .18s ease-out; }
+  @keyframes show-stop { from { opacity: .4; transform: translateY(3px); } }
+}

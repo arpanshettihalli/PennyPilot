@@ -101,7 +101,7 @@ export function Insights({ campaign, health, navigate, onOptimize, pending, load
           <div><div className="eyebrow">Campaign insights</div><h2>Choose how to build your plan</h2></div>
           <div className="toolbar-inline">
             <button className="btn btn-secondary" data-guide="compare" onClick={() => navigate('creators')}>Review creators</button>
-            {!pending && <button className="btn btn-primary" disabled={!!loading || (!campaign.plan && candidates.length < 4)}
+            {!pending && <button className="btn btn-primary" data-guide="build-plan" disabled={!!loading || (!campaign.plan && candidates.length < 4)}
               onClick={() => campaign.plan ? navigate('planner') : onOptimize()}>
               {campaign.plan ? 'View budget plan' : loading ? 'Building plan…' : 'Build suggested plan'} <ArrowRight size={15}/>
             </button>}

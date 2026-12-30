@@ -20,11 +20,14 @@ export function useBudgetPreview(creators) {
     .map(c => c.price_per_post).sort((a, b) => a - b).slice(0, 4);
   const minimum = cheapest.length === 4 ? cheapest.reduce((sum, price) => sum + price, 0) : null;
 
-  async function preview(event) {
-    event.preventDefault();
-    if (!valid || busy) return;
-    if (minimum && budget < minimum) {
-      setError(`A plan needs four creators. One post each from the four lowest-priced eligible profiles costs ${inr(minimum)}. Increase the budget by at least ${inr(minimum - budget)}.`);
+  async function previewAmount(rawValue) {
+    const nextBudget = Number(rawValue);
+    const nextValid = Number.isInteger(nextBudget) && nextBudget > 0 && nextBudget <= 100000000;
+    if (!nextValid || busy) return;
+    setAmount(String(nextBudget));
+    if (minimum && nextBudget < minimum) {
+      setPlan(null);
+      setError(`A plan needs four creators. One post each from the four lowest-priced eligible profiles costs ${inr(minimum)}. Increase the budget by at least ${inr(minimum - nextBudget)}.`);
       return;
     }
     setBusy(true);
@@ -33,7 +36,7 @@ export function useBudgetPreview(creators) {
     try {
       // The stateless solver endpoint never writes a campaign or activity entry.
       const result = await apiRequest('/api/planner/optimize', {
-        method: 'POST', body: JSON.stringify({ budget }),
+        method: 'POST', body: JSON.stringify({ budget: nextBudget }),
       });
       if (result.valid) {
         setPlan(result);
@@ -47,10 +50,15 @@ export function useBudgetPreview(creators) {
     }
   }
 
-  return { amount, plan, error, busy, valid, minimum, preview, changeAmount };
+  async function preview(event) {
+    event.preventDefault();
+    return previewAmount(amount);
+  }
+
+  return { amount, plan, error, busy, valid, minimum, preview, previewAmount, changeAmount };
 }
 
-export function PreviewForm({ state, onResult, guided = false }) {
+export function PreviewForm({ state, onResult, guided = false, showSuggestions = true }) {
   const { amount, error, busy, valid, minimum, preview, changeAmount } = state;
   async function submit(event) {
     const result = await preview(event);
@@ -70,7 +78,7 @@ export function PreviewForm({ state, onResult, guided = false }) {
       </form>
       {amount && !valid && <p className="field-hint">Use whole rupees between ₹1 and ₹10,00,00,000.</p>}
       {error && <p role="alert" className="callout callout-warn mt-16">{error}</p>}
-      {minimum > 0 && (
+      {showSuggestions && minimum > 0 && (
         <div className="budget-suggestions">
           <span>Try a budget</span>
           {[minimum, minimum * 5, minimum * 10].filter(n => n <= 100000000).map(n =>

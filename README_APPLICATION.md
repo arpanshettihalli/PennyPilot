@@ -48,11 +48,15 @@ Select **Discover**, **Plan** or **Review** in the campaign toolkit to explore a
 
 ## Guided tour
 
-Choose **Take a tour** on the landing page or in the workspace navigation for a three-step walkthrough. First-time visitors using **Open workspace** can start or skip the invitation. Resuming a saved campaign bypasses it. The browser remembers dismissal or completion locally. The walkthrough uses the same budget preview as Overview and saves no practice edits.
+The homepage opens with a spotlight on **Take a tour**. Choose **Show me around** to follow the highlights. **Show workspace** continues the walkthrough in the workspace. **Skip** closes the spotlight for this visit. **×** stops automatic invitations in this browser. You can still replay the guide from **Take a tour**. Opening the workspace directly also introduces the navigation on your first visit, unless you are resuming a campaign.
 
-1. Pick a budget or enter your own, then select **Preview plan**. **Skip preview** goes directly to workspace choices.
-2. Change a creator’s post count. Compare the new total with the remaining budget and the 35% limit. **Reset mix** restores the proposed counts.
-3. Select a workspace for contextual help. **Show me** focuses the next control. **End guide** hides the tips. **Finish tour** returns to the previous screen.
+Use **Next** and **Back** or the arrow keys to move between buttons. **Open** takes you to the highlighted destination. Press Escape to leave and use **Take a tour** to replay the guide.
+
+Choose **Practice tour** to try a plan without saving changes.
+
+1. Pick a preset for an instant plan, or adjust the slider or amount and select **Preview plan**. **Skip preview** goes directly to workspace choices.
+2. Change a post count or pause a creator. Watch how the rules and estimated likes change. **Undo** reverses the last edit and **Reset mix** restores the suggested plan.
+3. Choose a workspace for contextual help. Select a checklist link or **Show me** to focus a control. **End guide** hides the tips. **Finish tour** returns to the previous screen.
 
 The guided workspace uses normal save behavior. Saving a brief or requesting a campaign in chat creates a real record. The tour never sends messages or approves a plan.
 

@@ -7,7 +7,7 @@ export function BudgetPreview({ creators }) {
   const { plan } = state;
 
   return (
-    <section className={plan ? "card preview has-plan" : "card preview"}>
+    <section data-stop="preview" className={plan ? "card preview has-plan" : "card preview"}>
       <div className="card-head">
         <h2>Budget preview</h2>
         <span className="preview-label">Practice mode</span>

@@ -134,9 +134,8 @@ function Toolkit({ creators, topics, onOpen }) {
   );
 }
 
-export function LandingPage({ creators, active, onOpen, connectionError, waiting }) {
+export function LandingPage({ creators, active, onOpen, connectionError, waiting, invite, onDismiss, menu, setMenu }) {
   const [topics, setTopics] = useState(null);
-  const [menu, setMenu] = useState(false);
   const header = useRef(null);
   const toggle = useRef(null);
 
@@ -173,8 +172,8 @@ export function LandingPage({ creators, active, onOpen, connectionError, waiting
       <header className="pp-header">
         <div className="pp-logo"><PilotMark/>PennyPilot</div>
         <div className="pp-nav" ref={header}>
-          <button className="pp-workspace" onClick={() => open('workspace')}>Open workspace <ArrowUpRight size={17}/></button>
-          <button className="pp-toggle" ref={toggle} aria-expanded={menu} aria-label={menu ? 'Close menu' : 'Open menu'} onClick={() => setMenu(!menu)}>
+          <button className="pp-workspace" data-stop="workspace" onClick={() => open('workspace')}>Open workspace <ArrowUpRight size={17}/></button>
+          <button className="pp-toggle" data-stop="menu" ref={toggle} aria-expanded={menu} aria-label={menu ? 'Close menu' : 'Open menu'} onClick={() => setMenu(!menu)}>
             {menu ? <X/> : <svg width="28" height="22" aria-hidden="true" viewBox="0 0 28 22"><path d="M0 7H28M0 15H28" stroke="currentColor" strokeWidth="2.2"/></svg>}
           </button>
           {menu && <nav className="pp-popover" aria-label="Quick links">
@@ -189,8 +188,14 @@ export function LandingPage({ creators, active, onOpen, connectionError, waiting
             <h1>Make every<br/>rupee count<span>.</span></h1>
             <p>Find creators, forecast engagement and plan your next campaign with a budget that fits.</p>
             <div className="pp-actions">
-              <button className="pp-start" onClick={() => open(active ? 'resume' : 'brief')}>{active ? 'Continue campaign' : 'Plan a campaign'}<ArrowUpRight /></button>
-              <button className="pp-watch" aria-haspopup="dialog" onClick={() => open('tour')}><span><Play size={13} fill="currentColor"/></span>Take a tour</button>
+              <button className="pp-start" data-stop="plan" onClick={() => open(active ? 'resume' : 'brief')}>{active ? 'Continue campaign' : 'Plan a campaign'}<ArrowUpRight /></button>
+              <div className="tour-invite-anchor">
+                <button className="pp-watch" data-stop="home-tour" aria-haspopup="dialog" onClick={() => open('tour')}><span><Play size={13} fill="currentColor"/></span>Take a tour</button>
+                {invite && <div className="tour-invite">
+                  <button onClick={() => open('tour')}><span>First visit? </span>Start here</button>
+                  <button aria-label="Dismiss tour hint" onClick={onDismiss}><X size={15}/></button>
+                </div>}
+              </div>
             </div>
             {connectionError ? <p className="pp-offline" role="alert">Reconnecting to the planner…</p> :
               waiting && <p className="pp-offline" role="status">Opening planner…</p>}

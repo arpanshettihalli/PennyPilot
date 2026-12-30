@@ -4,7 +4,8 @@ import { apiRequest } from './api.js';
 import { PilotMark } from './components/FlightArt.jsx';
 import { LandingPage } from './components/LandingPage.jsx';
 import { WorkflowGuide } from './components/WorkflowGuide.jsx';
-import { ProductTour, shouldInvite } from './components/ProductTour.jsx';
+import { ProductTour } from './components/ProductTour.jsx';
+import { ButtonTour, readIntroPreference, rememberIntro } from './components/ButtonTour.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { BriefView } from './components/BriefView.jsx';
 import { CampaignList, CampaignSteps, Insights, resumeStep, titleOf } from './components/Workflow.jsx';
@@ -35,6 +36,7 @@ const lastCampaign = 'pennypilot.activeCampaign';
 
 export default function App() {
   const [home, setHome] = useState(() => window.location.hash !== '#workspace');
+  const [menu, setMenu] = useState(false);
   const [entry, setEntry] = useState(() => window.location.hash === '#workspace' ? 'workspace' : null);
   const [tab, setTab] = useState('dashboard');
   const [health, setHealth] = useState(null);
@@ -50,8 +52,11 @@ export default function App() {
   const [connectionError, setConnectionError] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [introPreference, setIntroPreference] = useState(readIntroPreference);
+  const [intro, setIntro] = useState(() => home && introPreference !== 'dismissed');
   const [guided, setGuided] = useState(false);
   const launcher = useRef(null);
+  const tourOpener = useRef(null);
   const main = useRef(null);
   const refreshId = useRef(0);
 
@@ -151,7 +156,9 @@ export default function App() {
   useEffect(() => {
     function changePage() {
       setHome(window.location.hash !== '#workspace');
+      setMenu(false);
       setTourOpen(false);
+      setIntro(false);
       setEntry(null);
       window.scrollTo(0, 0);
     }
@@ -160,7 +167,11 @@ export default function App() {
   }, []);
 
   function enterWorkspace(target) {
-    if (target !== 'tour' && home) {
+    if (target === 'tour') {
+      startIntro();
+      return;
+    }
+    if (home) {
       window.history.pushState(null, '', '#workspace');
       setHome(false);
       window.scrollTo(0, 0);
@@ -171,12 +182,59 @@ export default function App() {
   useEffect(() => {
     if (!entry || loading) return;
     setEntry(null);
-    if (entry === 'tour' || (entry === 'workspace' && !campaign && !pending && !dirty && shouldInvite())) {
-      setTourOpen(true);
+    if (entry === 'workspace' && !introPreference && !campaign && !pending && !dirty) {
+      startIntro();
+    } else if (entry === 'practice') {
+      openTour(document.querySelector('[data-stop="home-tour"]'));
     } else if (entry !== 'workspace') {
       navigate(entry);
     }
   }, [entry, loading]);
+
+  function saveIntroPreference(value) {
+    setIntroPreference(value);
+    rememberIntro(value);
+  }
+
+  function startIntro() {
+    if (!introPreference) saveIntroPreference('seen');
+    setEntry(null);
+    setIntro(true);
+  }
+
+  function leaveIntro(target) {
+    if (target === 'dismiss') {
+      saveIntroPreference('dismissed');
+      target = undefined;
+    } else if (!introPreference) {
+      saveIntroPreference('seen');
+    }
+    if (target === 'workspace') {
+      enterWorkspace('workspace');
+      return;
+    }
+    setIntro(false);
+    const trigger = home ? document.querySelector('[data-stop="home-tour"]') : launcher.current;
+    if (target === 'practice') {
+      if (loading) setEntry('practice');
+      else openTour(trigger);
+    } else if (target === 'menu') {
+      setMenu(true);
+      requestAnimationFrame(() => document.querySelector('[data-stop="menu"]')?.focus());
+    } else if (target) {
+      if (home) enterWorkspace(target);
+      else navigate(target);
+      setGuided(true);
+      requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+    } else {
+      requestAnimationFrame(() => trigger?.focus({ preventScroll: false }));
+    }
+  }
+
+  function openTour(trigger) {
+    tourOpener.current = trigger || document.activeElement;
+    setTourOpen(true);
+  }
 
   function closeTour(target) {
     setTourOpen(false);
@@ -189,7 +247,9 @@ export default function App() {
       navigate(target);
       setGuided(true);
     }
-    if (target || !home) requestAnimationFrame(() => (target ? main : launcher).current?.focus({ preventScroll: !!target }));
+    const focusTarget = target ? main.current : (tourOpener.current?.isConnected ? tourOpener.current : launcher.current);
+    tourOpener.current = null;
+    requestAnimationFrame(() => focusTarget?.focus({ preventScroll: !!target }));
   }
 
   function navigate(target) {
@@ -298,7 +358,12 @@ export default function App() {
   return (
     <>
       {home && <LandingPage creators={poolCreators} active={!!campaign || dirty || pending}
+        menu={menu} setMenu={setMenu}
+        invite={introPreference !== 'dismissed' && !entry && !intro && !tourOpen}
+        onDismiss={() => saveIntroPreference('dismissed')}
         connectionError={connectionError} onOpen={enterWorkspace} waiting={!!entry} />}
+      {intro && <ButtonTour key={home ? 'home' : 'workspace'} home={home} dashboard={tab === 'dashboard'}
+        active={!!campaign || dirty || pending} loading={!!loading} onExit={leaveIntro} />}
       {tourOpen && <ProductTour creators={poolCreators} active={!!campaign} unsaved={dirty || pending} onExit={closeTour} />}
       <div hidden={home}>
       <div className="app-shell">
@@ -309,14 +374,14 @@ export default function App() {
         </a>
         <nav className="nav-list" aria-label="Workspace">
           {NAV_ITEMS.map(([id, label, Icon, shortLabel]) => (
-            <button key={id} aria-label={label} disabled={!!loading}
+            <button key={id} data-stop={id} aria-label={label} disabled={!!loading}
               className="nav-item" aria-current={tab === id || (id === 'new' && tab === 'brief' && !campaign) ? 'page' : undefined}
               onClick={() => navigate(id)}>
               <Icon size={18} /><span className="nav-full">{label}</span><span className="nav-short">{shortLabel}</span>
             </button>
           ))}
           <button className="nav-item tour-launcher" ref={launcher} disabled={!!loading}
-            aria-haspopup="dialog" onClick={() => setTourOpen(true)}>
+            data-stop="workspace-tour" aria-haspopup="dialog" onClick={startIntro}>
             <Compass size={17} /><span>Take a tour</span>
           </button>
         </nav>
@@ -344,7 +409,7 @@ export default function App() {
         {loading === 'opening' && <p role="status">Opening workspace…</p>}
         {inFlow && <CampaignSteps {...{ campaign, tab, navigate, dirty, pending, loading }} />}
         {guided && !blocked && <WorkflowGuide {...{ tab, campaign, dirty, draft, pending, picked, loading }}
-          onEnd={() => setGuided(false)} />}
+          onEnd={() => setGuided(false)} onOpenTour={trigger => openTour(trigger)} />}
         {blocked && <div className="callout callout-warn">
           <span>{dirty ? 'Save your brief before continuing.' : 'Recalculate your creator changes before continuing.'}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => navigate(step)}>{dirty ? 'Edit brief' : 'Review selections'}</button>
